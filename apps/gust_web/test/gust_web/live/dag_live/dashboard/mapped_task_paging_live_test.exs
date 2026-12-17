@@ -351,10 +351,15 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
     test "filters across every page", %{conn: conn} = context do
       view = open_dashboard(conn, context)
 
+      assert view |> element("#mapped-task-status") |> render() =~ "all"
+      assert view |> element("#mapped-task-count") |> render() =~ "3"
+
       view |> element("#mapped-task-status-filter") |> render_change(%{"status" => "created"})
 
       assert visible?(view, context.third)
       refute visible?(view, context.first)
+      assert view |> element("#mapped-task-status") |> render() =~ "created"
+      assert view |> element("#mapped-task-count") |> render() =~ "1"
       refute has_element?(view, "[data-running]")
     end
   end

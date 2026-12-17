@@ -527,7 +527,7 @@ defmodule GustWeb.DagLive.Dashboard do
     previous = Map.get(socket.assigns, :visible_mapped_tasks, [])
 
     socket
-    |> assign(:mapped_task_count, length(tasks))
+    |> assign(:mapped_task_count, tasks |> MappedTasks.filter(status) |> length())
     |> assign(:mapped_task_paging, paging)
     |> assign(:visible_mapped_tasks, visible)
     |> assign(

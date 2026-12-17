@@ -240,8 +240,15 @@
       </div>
 
       <div :if={@expanded_item_ids != []} class="dag-card__meta-item">
+        <div class="dag-card__meta-label">Mapped task status</div>
+        <div class="dag-card__meta-value" id="mapped-task-status">
+          {if(@mapped_task_status == "", do: "all", else: @mapped_task_status)}
+        </div>
+      </div>
+
+      <div :if={@expanded_item_ids != []} class="dag-card__meta-item">
         <div class="dag-card__meta-label">Mapped count</div>
-        <div class="dag-card__meta-value" id="Mapped count">
+        <div class="dag-card__meta-value" id="mapped-task-count">
           {@mapped_task_count}
         </div>
       </div>
