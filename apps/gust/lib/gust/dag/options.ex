@@ -120,6 +120,26 @@ defmodule Gust.DAG.Options do
     get_in(options, [:runs, :concurrency]) || :parallel
   end
 
+  @doc """
+  Returns every option of a DAG definition, in the order of the list above,
+  with the value it falls back to when unset: `nil` for no schedule, no
+  callback and no retention (runs are kept), and `:parallel` concurrency.
+  """
+  @spec effective(Definition.t()) :: [
+          schedule: String.t() | nil,
+          on_finished_callback: atom() | String.t() | nil,
+          retention_max_count: pos_integer() | nil,
+          concurrency: :parallel | :sequential
+        ]
+  def effective(%Definition{options: options} = dag_def) do
+    [
+      schedule: options[:schedule],
+      on_finished_callback: options[:on_finished_callback],
+      retention_max_count: retention_max_count(options),
+      concurrency: concurrency(dag_def)
+    ]
+  end
+
   defp retention_max_count(options), do: get_in(options, [:runs, :retention, :max_count])
 
   defp diagnostic(file_path, message, severity) do

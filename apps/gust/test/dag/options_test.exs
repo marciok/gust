@@ -191,6 +191,34 @@ defmodule DAG.OptionsTest do
     end
   end
 
+  describe "effective/1" do
+    test "falls back to the defaults for unset options" do
+      assert [
+               schedule: nil,
+               on_finished_callback: nil,
+               retention_max_count: nil,
+               concurrency: :parallel
+             ] == Options.effective(%Definition{options: []})
+    end
+
+    test "returns the options the dag sets" do
+      dag_def = %Definition{
+        options: [
+          schedule: "@daily",
+          on_finished_callback: "done",
+          runs: [retention: [max_count: 3], concurrency: :sequential]
+        ]
+      }
+
+      assert [
+               schedule: "@daily",
+               on_finished_callback: "done",
+               retention_max_count: 3,
+               concurrency: :sequential
+             ] == Options.effective(dag_def)
+    end
+  end
+
   describe "max_count/1" do
     test "returns the retention max_count" do
       dag_def = %Definition{options: [runs: [retention: [max_count: 10]]]}
