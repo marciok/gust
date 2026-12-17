@@ -663,27 +663,26 @@ defmodule Gust.Flows do
   end
 
   @doc """
-  Gets a DAG with its runs and tasks preloaded, with pagination for runs.
+  Gets a DAG with its runs preloaded for the run-history grid, with pagination
+  for runs.
 
-  Tasks are loaded with only the fields required by the run-history grid.
-  Use the task or run detail functions when payload fields are needed.
+  Each run's `tasks` holds one task per distinct name and status in the run,
+  with only `run_id`, `name` and `status` loaded. A run with thousands of
+  mapped instances loads a handful of rows instead of every instance. Use the
+  task or run detail functions when individual tasks are needed.
 
   The `:limit` option is required. Pass `:offset` for normal pagination or
   `:pinned_run_id` to load a window containing the pinned followed by older
   runs. The pinned must belong to the named DAG.
   """
-  def get_dag_with_runs_and_tasks!(name, opts) do
+  def get_dag_with_statuses!(name, opts) do
     limit = Keyword.fetch!(opts, :limit)
-
-    tasks_q =
-      from t in Task,
-        select: struct(t, [:id, :name, :status, :map_index, :run_id])
 
     runs_q =
       from r in Run,
         order_by: [desc: r.inserted_at, desc: r.id],
         limit: ^limit,
-        preload: [tasks: ^tasks_q]
+        preload: [tasks: ^task_statuses_query()]
 
     runs_q = apply_run_window(runs_q, name, opts)
 
@@ -692,6 +691,21 @@ defmodule Gust.Flows do
         where: d.name == ^name,
         preload: [runs: ^runs_q]
     )
+  end
+
+  @doc """
+  Gets a run with its tasks loaded as in `get_dag_with_statuses!/2`:
+  one task per distinct name and status, with only `run_id`, `name` and
+  `status` set.
+
+  Raises `Ecto.NoResultsError` if the Run does not exist.
+  """
+  def get_run_with_statuses!(id) do
+    get_run!(id) |> Repo.preload(tasks: task_statuses_query())
+  end
+
+  defp task_statuses_query do
+    from t in Task, distinct: true, select: struct(t, [:run_id, :name, :status])
   end
 
   defp apply_run_window(query, name, opts) do

@@ -46,11 +46,11 @@ defmodule GustWeb.DagLive.Dashboard do
   defp load_dag(page, name, nil) do
     offset = (page - 1) * @page_size
 
-    Flows.get_dag_with_runs_and_tasks!(name, limit: @page_size, offset: offset)
+    Flows.get_dag_with_statuses!(name, limit: @page_size, offset: offset)
   end
 
   defp load_dag(_page, name, pinned_run_id) do
-    Flows.get_dag_with_runs_and_tasks!(name,
+    Flows.get_dag_with_statuses!(name,
       limit: @page_size,
       pinned_run_id: pinned_run_id
     )
@@ -278,7 +278,7 @@ defmodule GustWeb.DagLive.Dashboard do
     {:ok, run} = Flows.create_run(%{dag_id: dag_id})
 
     Trigger.dispatch_run(run)
-    run = Flows.get_run_with_tasks!(run.id)
+    run = Flows.get_run_with_statuses!(run.id)
     dag = Flows.get_dag!(dag_id)
 
     pinned? = not is_nil(socket.assigns.pinned_run_id)
@@ -350,7 +350,7 @@ defmodule GustWeb.DagLive.Dashboard do
         {:dag, :run_started, %{run_id: run_id}},
         socket
       ) do
-    run = Flows.get_run_with_tasks!(run_id)
+    run = Flows.get_run_with_statuses!(run_id)
     PubSub.subscribe_run(run_id)
 
     {:noreply, stream_insert(socket, :runs, run)}
@@ -400,12 +400,12 @@ defmodule GustWeb.DagLive.Dashboard do
   end
 
   defp apply_run_update(socket, run_id, task_ids) do
-    run = Flows.get_run_with_tasks!(run_id, :omit_payloads)
+    run = Flows.get_run_with_statuses!(run_id)
 
     socket =
       if MapSet.member?(task_ids, nil), do: assign_run_reload(socket, run), else: socket
 
-    socket = assign_tasks_reload(socket, MapSet.delete(task_ids, nil), run)
+    socket = assign_tasks_reload(socket, MapSet.delete(task_ids, nil))
 
     socket =
       if SelectedItem.run_id(socket.assigns.selected_item) == run.id do
@@ -417,18 +417,13 @@ defmodule GustWeb.DagLive.Dashboard do
     stream_insert(socket, :runs, run)
   end
 
-  defp assign_tasks_reload(socket, task_ids, run \\ nil) do
+  defp assign_tasks_reload(socket, task_ids) do
     expanded_ids = MapSet.new(socket.assigns.expanded_item_ids)
 
     cond do
       not MapSet.disjoint?(task_ids, expanded_ids) ->
         [%Task{name: name, run_id: run_id} | _tasks] = socket.assigns.selected_item
-
-        tasks =
-          case run do
-            %Run{id: ^run_id, tasks: tasks} ->
-              tasks |> Enum.filter(&(&1.name == name)) |> Enum.sort_by(& &1.map_index)
-          end
+        tasks = Flows.get_tasks_by_name(name, run_id, :omit_payloads)
 
         socket
         |> assign(:selected_item, tasks)

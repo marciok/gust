@@ -134,7 +134,7 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
     end
   end
 
-  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_tasks!(run_id)
+  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_statuses!(run_id)
   defp fetch(_params), do: nil
 
   defp subscribe(nil), do: nil
