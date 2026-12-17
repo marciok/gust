@@ -238,20 +238,6 @@
           {strftime(@item_updated_at)}
         </div>
       </div>
-
-      <div :if={@expanded_item_ids != []} class="dag-card__meta-item">
-        <div class="dag-card__meta-label">Mapped task status</div>
-        <div class="dag-card__meta-value" id="mapped-task-status">
-          {if(@mapped_task_status == "", do: "all", else: @mapped_task_status)}
-        </div>
-      </div>
-
-      <div :if={@expanded_item_ids != []} class="dag-card__meta-item">
-        <div class="dag-card__meta-label">Mapped count</div>
-        <div class="dag-card__meta-value" id="mapped-task-count">
-          {@mapped_task_count}
-        </div>
-      </div>
     </section>
 
     <section :if={@item_params && map_size(@item_params) > 0} class="dag-card__body">
@@ -352,6 +338,9 @@
 
     <section :if={@expanded_item_ids != []} id="mapped-task-runs-component" class="dag-card__body">
       <div class="border-t border-base-content/20 -mx-4 mb-3" />
+      <h4 class="text-sm font-semibold text-base-content/75">
+        Mapped Tasks
+      </h4>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-2">
           <label
@@ -479,6 +468,8 @@
         event="select_mapped_task_page"
         compact
       />
+
+      <Pagination.total id="mapped-task-count" count={@mapped_task_count} class="pt-3" />
     </section>
 
     <section :if={@expanded_item_ids == []} class="dag-card__body">
@@ -584,6 +575,26 @@
           </tbody>
         </table>
       </div>
+
+      <Pagination.pagination
+        :if={@log_paging.total > 1}
+        id="log-pagination"
+        prefix="log"
+        label="Logs pagination"
+        class="pt-3"
+        page={@log_paging.page}
+        total={@log_paging.total}
+        size={@log_paging.size}
+        event="select_log_page"
+        compact
+      />
+
+      <Pagination.total
+        :if={match?(%Task{}, @selected_item)}
+        id="log-count"
+        count={@log_paging.count}
+        class="pt-3"
+      />
     </section>
   </div>
 

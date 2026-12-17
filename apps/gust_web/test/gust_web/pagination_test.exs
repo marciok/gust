@@ -43,6 +43,17 @@ defmodule GustWeb.PaginationTest do
     end
   end
 
+  describe "total/1" do
+    test "shows the count with thousands separators" do
+      for {count, text} <- [{0, "0"}, {999, "999"}, {1000, "1,000"}, {1_234_567, "1,234,567"}] do
+        html = render_component(&Pagination.total/1, id: "count", count: count)
+
+        assert html |> LazyHTML.from_fragment() |> LazyHTML.query("#count") |> LazyHTML.text() ==
+                 text
+      end
+    end
+  end
+
   describe "total_pages/2" do
     test "rounds up" do
       assert Pagination.total_pages(5, 2) == 3

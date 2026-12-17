@@ -507,6 +507,28 @@ defmodule FlowsTest do
       assert Enum.map(Flows.get_logs(task.id, "warn"), & &1.id) == [warn_log.id]
       assert Enum.map(Flows.get_logs(task.id, ""), & &1.id) == [info_log.id, warn_log.id]
     end
+
+    test "get_logs_page/4 and count_logs/2 page and count logs, optionally by level" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "my_task"})
+
+      [first, second, third] =
+        for level <- ["info", "warn", "info"] do
+          log_fixture(%{task_id: task.id, content: level, level: level, attempt: 1})
+        end
+
+      ids = fn logs -> Enum.map(logs, & &1.id) end
+
+      assert ids.(Flows.get_logs_page(task.id, "", 1, 2)) == [first.id, second.id]
+      assert ids.(Flows.get_logs_page(task.id, "", 2, 2)) == [third.id]
+      assert ids.(Flows.get_logs_page(task.id, "info", 1, 1)) == [first.id]
+      assert ids.(Flows.get_logs_page(task.id, "info", 2, 1)) == [third.id]
+
+      assert Flows.count_logs(task.id) == 3
+      assert Flows.count_logs(task.id, "info") == 2
+      assert Flows.count_logs(task.id, "error") == 0
+    end
   end
 
   describe "task" do

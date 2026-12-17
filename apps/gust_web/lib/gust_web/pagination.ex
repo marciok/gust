@@ -89,6 +89,29 @@ defmodule GustWeb.Pagination do
     """
   end
 
+  attr :id, :string, required: true, doc: "the id of the element holding the count"
+  attr :count, :integer, required: true
+  attr :class, :string, default: nil
+
+  @doc """
+  Shows how many items a paginated list holds, with thousands separators.
+  """
+  def total(assigns) do
+    ~H"""
+    <p class={["text-sm font-semibold text-base-content/75", @class]}>
+      Total <span id={@id} class="font-normal text-base-content/60">{format_count(@count)}</span>
+    </p>
+    """
+  end
+
+  defp format_count(count) do
+    count
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
   defp items(_page, total) when total <= 7, do: Enum.to_list(1..total)
   defp items(page, total) when page <= 4, do: [1, 2, 3, 4, 5, :ellipsis, total]
 

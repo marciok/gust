@@ -95,12 +95,6 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
       Enum.any?(@done_statuses, &MapSet.member?(statuses, &1))
   end
 
-  def logs(item, level \\ nil)
-  def logs(nil, _level), do: []
-  def logs(%Task{} = task, level), do: Flows.get_logs(task.id, level)
-  def logs(%Run{}, _level), do: []
-  def logs([%Task{} | _tail], _level), do: []
-
   def run_id(nil), do: nil
   def run_id(%Run{id: id}), do: id
   def run_id(%Task{run_id: run_id}), do: run_id
