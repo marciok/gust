@@ -559,11 +559,6 @@ defmodule GustWeb.DagLive.Dashboard do
 
   defp mapped_task_row(task), do: {task.id, task.map_index, task.status, task.updated_at}
 
-  defp mapped_task_paging_summary(%{running: nil, size: size}), do: "#{size} per page"
-
-  defp mapped_task_paging_summary(%{running: running, total: total, size: size}),
-    do: "Running page #{running} of #{total} · #{size} per page"
-
   defp mapped_task_dom_id(task), do: "mapped-task-run-#{task.id}"
 
   defp cancel_selected_tasks(socket, selected_tasks) do
