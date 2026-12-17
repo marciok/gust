@@ -220,7 +220,9 @@ defmodule GustWeb.DagLive.Dashboard do
     socket =
       case socket.assigns.selected_item do
         %Task{} = task ->
-          {flash_kind, flash_msg} = TaskActions.restart(socket.assigns.dag_def.tasks, task)
+          {flash_kind, flash_msg} =
+            TaskActions.restart(socket.assigns.dag_def.tasks, TaskActions.reload(task))
+
           put_flash(socket, flash_kind, flash_msg)
 
         %Run{} = run ->
@@ -434,7 +436,7 @@ defmodule GustWeb.DagLive.Dashboard do
         |> stream_mapped_tasks(tasks, socket.assigns.mapped_task_status, incremental: true)
 
       MapSet.member?(task_ids, socket.assigns.item_id) ->
-        task = Flows.get_task!(socket.assigns.item_id)
+        task = SelectedItem.get_task!(socket.assigns.item_id)
 
         socket
         |> assign(:selected_item, task)
@@ -444,6 +446,11 @@ defmodule GustWeb.DagLive.Dashboard do
         socket
     end
   end
+
+  defp format_bytes(bytes) when bytes >= 1_000_000,
+    do: "#{Float.round(bytes / 1_000_000, 1)} MB"
+
+  defp format_bytes(bytes), do: "#{Float.round(bytes / 1_000, 1)} KB"
 
   defp selected_run_class(run_id, selected_item) do
     if run_id == SelectedItem.run_id(selected_item), do: "selected-run", else: ""

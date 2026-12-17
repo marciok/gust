@@ -230,6 +230,49 @@ defmodule Gust.Flows do
   def get_task(id), do: Repo.get(Task, id)
 
   @doc """
+  Gets a single task, loading its result only when its JSON text fits in
+  the `:max_result_bytes` option. `result_size` holds the byte size of the result's JSON
+  text; when it is larger than `:max_result_bytes`, `result` is `nil` and the
+  result never leaves the database.
+
+  Raises `Ecto.NoResultsError` if the Task does not exist.
+  """
+  def get_task!(id, opts) do
+    Task |> with_result_limit(Keyword.fetch!(opts, :max_result_bytes)) |> Repo.get!(id)
+  end
+
+  @doc """
+  Gets the result of a task as pretty-printed JSON text, formatted by the
+  database. Returns `nil` if the Task does not exist.
+  """
+  def get_task_result_json(id) do
+    Task
+    |> where(id: ^id)
+    |> select([task], fragment("jsonb_pretty(?)", task.result))
+    |> Repo.one()
+  end
+
+  defp with_result_limit(query, max_result_bytes) do
+    fields = Task.__schema__(:fields) -- [:result]
+
+    query
+    |> select([task], struct(task, ^fields))
+    |> select_merge([task], %{
+      result:
+        type(
+          fragment(
+            "CASE WHEN octet_length(?::text) <= ? THEN ? END",
+            task.result,
+            ^max_result_bytes,
+            task.result
+          ),
+          :map
+        ),
+      result_size: fragment("octet_length(?::text)", task.result)
+    })
+  end
+
+  @doc """
   Gets task statuses for the given task IDs.
   """
   def get_task_statuses([]), do: []
@@ -516,11 +559,20 @@ defmodule Gust.Flows do
 
   @doc """
   Gets a task by name, run ID, and map index.
+
+  Pass `max_result_bytes: n` to load the result only when it fits, as in
+  `get_task!/2`.
   """
-  def get_task_by_name(name, run_id, map_index) do
+  def get_task_by_name(name, run_id, map_index, opts \\ []) do
     query =
       Task
       |> where(run_id: ^run_id, name: ^name)
+
+    query =
+      case Keyword.fetch(opts, :max_result_bytes) do
+        {:ok, max_result_bytes} -> with_result_limit(query, max_result_bytes)
+        :error -> query
+      end
 
     query =
       if is_nil(map_index) do

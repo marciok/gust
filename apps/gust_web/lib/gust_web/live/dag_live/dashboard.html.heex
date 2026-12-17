@@ -302,8 +302,31 @@
         <.json_viewer
           id="task-result"
           value={@item_result}
+          open_href={~g"/tasks/#{@item_id}/result"}
           data-testid="task-result"
         />
+      </div>
+    </section>
+
+    <section
+      :if={is_nil(@item_result) and is_integer(@item_result_size)}
+      id="task-result-too-large"
+      class="dag-card__body"
+    >
+      <h4 class="text-sm font-semibold text-base-content/75">Result</h4>
+      <div class="dag-card__empty-item">
+        <p class="text-sm text-base-content/75">
+          This result is {format_bytes(@item_result_size)}, too large to preview here.
+        </p>
+        <.link
+          id="task-result-open-link"
+          href={~g"/tasks/#{@item_id}/result"}
+          target="_blank"
+          rel="noopener noreferrer"
+          class={["btn", "btn-xs", "btn-soft"]}
+        >
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open result
+        </.link>
       </div>
     </section>
 
@@ -472,7 +495,7 @@
       <div
         :if={@empty_logs}
         id="logs-empty-state"
-        class="flex items-start gap-3 rounded-lg border border-dashed border-base-content/25 bg-base-200 px-4 py-5"
+        class="dag-card__empty-item"
       >
         <div class="min-w-0">
           <p class="mt-1 text-sm text-base-content/70">

@@ -717,6 +717,44 @@ defmodule FlowsTest do
       assert is_nil(Flows.get_task_by_name("mapped_task", run.id, 99))
     end
 
+    test "get_task_by_name/4 leaves out a result larger than max_result_bytes" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task_fixture(%{run_id: run.id, name: "mapped_task", map_index: 1, result: %{"a" => "b"}})
+
+      assert %Task{result: %{"a" => "b"}, result_size: size} =
+               Flows.get_task_by_name("mapped_task", run.id, 1, max_result_bytes: 100)
+
+      assert %Task{result: nil, result_size: ^size} =
+               Flows.get_task_by_name("mapped_task", run.id, 1, max_result_bytes: size - 1)
+    end
+
+    test "get_task!/2 loads the result only when it fits in max_result_bytes" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "big", result: %{"data" => "xyz"}})
+      expected_size = byte_size(~s({"data": "xyz"}))
+
+      assert %Task{result: %{"data" => "xyz"}, result_size: ^expected_size, name: "big"} =
+               Flows.get_task!(task.id, max_result_bytes: expected_size)
+
+      assert %Task{result: nil, result_size: ^expected_size, name: "big"} =
+               Flows.get_task!(task.id, max_result_bytes: expected_size - 1)
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Flows.get_task!(-1, max_result_bytes: 10)
+      end
+    end
+
+    test "get_task_result_json/1 returns the result as pretty JSON text" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "saved", result: %{"stdout" => "ok"}})
+
+      assert Flows.get_task_result_json(task.id) == ~s({\n    "stdout": "ok"\n})
+      assert is_nil(Flows.get_task_result_json(-1))
+    end
+
     test "reconcile_run_tasks/2 does not create duplicate task identities" do
       dag = dag_fixture(%{name: "reconcile_run_tasks_dag"})
       run = run_fixture(%{dag_id: dag.id})
