@@ -268,7 +268,7 @@
   }
 
   .dag-card__run-history {
-    @apply px-4 pt-4;
+    @apply px-4 pt-4 pb-4;
   }
 
   .dag-card__run-history-line {
