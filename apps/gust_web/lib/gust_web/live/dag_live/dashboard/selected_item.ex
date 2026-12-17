@@ -38,9 +38,27 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
       item_updated_at: updated_at,
       item_params: params(item),
       item_error: error(item),
-      item_result: result(item)
+      item_result: result(item),
+      item_result_size: result_size(item)
     }
   end
+
+  @doc """
+  Gets a task for display. Its result is left in the database when its JSON
+  text is larger than `max_task_result_size/0`, so the LiveView never
+  holds it.
+  """
+  def get_task!(id), do: Flows.get_task!(id, max_result_bytes: max_task_result_size())
+
+  @doc """
+  Largest result, in bytes of JSON text, previewed in the dashboard. Read at
+  runtime from the `:max_task_result_size` config of `:gust_web`, so it
+  can be set in `config/runtime.exs`; defaults to 100 KB:
+
+      config :gust_web, max_task_result_size: 500_000
+  """
+  def max_task_result_size,
+    do: Application.get_env(:gust_web, :max_task_result_size, 100_000)
 
   def expanded_items(tasks) when is_list(tasks), do: tasks
   def expanded_items(_item), do: []
@@ -103,17 +121,20 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   def task_group_selected?(_item, _tasks), do: false
 
   defp fetch(%{"run_id" => run_id, "task_name" => task_name, "task_index" => task_index}),
-    do: Flows.get_task_by_name(task_name, run_id, task_index)
+    do:
+      Flows.get_task_by_name(task_name, run_id, task_index,
+        max_result_bytes: max_task_result_size()
+      )
 
   defp fetch(%{"run_id" => run_id, "task_name" => task_name}) do
     case Flows.get_tasks_by_name(task_name, run_id, :omit_payloads) do
       [] -> nil
-      [task] when is_nil(task.map_index) -> Flows.get_task!(task.id)
+      [task] when is_nil(task.map_index) -> get_task!(task.id)
       tasks -> tasks
     end
   end
 
-  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_tasks!(run_id)
+  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_statuses!(run_id)
   defp fetch(_params), do: nil
 
   defp subscribe(nil), do: nil
@@ -169,6 +190,9 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   defp result(%Task{result: result}), do: result
   defp result(%Run{}), do: %{}
   defp result([%Task{} | _tail]), do: %{}
+
+  defp result_size(%Task{result_size: size}), do: size
+  defp result_size(_item), do: nil
 
   defp same_task_group?(tasks, run_id, name),
     do: Enum.any?(tasks, &(&1.run_id == run_id and &1.name == name))

@@ -143,4 +143,52 @@ defmodule GustWeb.DagRunComponentsTest do
                |> LazyHTML.to_tree()
     end
   end
+
+  describe "json_viewer/1" do
+    test "renders escaped JSON source with toolbar actions" do
+      html =
+        render_component(&DagRunComponents.json_viewer/1,
+          id: "viewer",
+          value: %{"html" => "<script>"}
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               LazyHTML.query(
+                 document,
+                 "#viewer[phx-hook='JsonViewer']"
+               )
+               |> Enum.to_list()
+
+      assert LazyHTML.query(document, "#viewer-code") |> LazyHTML.text() =~ ~S("html": "<script>")
+      assert [] = LazyHTML.query(document, "#viewer script") |> Enum.to_list()
+
+      assert [_] = LazyHTML.query(document, "#viewer-tree[phx-update='ignore']") |> Enum.to_list()
+
+      for action <- ~w(expand-all collapse-all copy) do
+        assert [_] =
+                 LazyHTML.query(document, "#viewer-#{action}[data-json-action='#{action}']")
+                 |> Enum.to_list()
+      end
+
+      assert [] = LazyHTML.query(document, "#viewer-open") |> Enum.to_list()
+      assert [] = LazyHTML.query(document, "#viewer-download") |> Enum.to_list()
+    end
+
+    test "renders an open action when open_href is given" do
+      html =
+        render_component(&DagRunComponents.json_viewer/1,
+          id: "viewer",
+          value: %{"a" => 1},
+          open_href: "/tasks/1/result"
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               LazyHTML.query(document, "#viewer-open[href='/tasks/1/result'][target='_blank']")
+               |> Enum.to_list()
+    end
+  end
 end

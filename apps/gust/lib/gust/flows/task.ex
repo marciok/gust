@@ -22,6 +22,7 @@ defmodule Gust.Flows.Task do
       default: :created
 
     field :result, :map, default: %{}
+    field :result_size, :integer, virtual: true
     field :error, :map, default: %{}
     field :params, :map, default: %{}
     field :waiting_for, :string
@@ -48,7 +49,8 @@ defmodule Gust.Flows.Task do
             | :skipped
             | :enqueued
             | :waiting,
-          result: map(),
+          result: map() | nil,
+          result_size: integer() | nil,
           error: map(),
           params: map(),
           waiting_for: String.t() | nil,
