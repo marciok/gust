@@ -442,9 +442,6 @@ defmodule GustWeb.DagLive.Dashboard do
     end
   end
 
-  defp format_bytes(bytes) when bytes >= 1_000_000,
-    do: "#{Float.round(bytes / 1_000_000, 1)} MB"
-
   defp format_bytes(bytes), do: "#{Float.round(bytes / 1_000, 1)} KB"
 
   defp selected_run_class(run_id, selected_item) do
