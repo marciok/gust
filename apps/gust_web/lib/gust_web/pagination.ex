@@ -19,6 +19,7 @@ defmodule GustWeb.Pagination do
   attr :label, :string, required: true
   attr :page, :integer, required: true
   attr :total, :integer, required: true
+  attr :size, :integer, required: true, doc: "items per page, shown below the page buttons"
   attr :event, :string, required: true
   attr :running, :integer, default: nil, doc: "the page to mark as currently running"
   attr :compact, :boolean, default: false
@@ -26,7 +27,7 @@ defmodule GustWeb.Pagination do
 
   def pagination(assigns) do
     ~H"""
-    <nav id={@id} class={["flex justify-center", @class]} aria-label={@label}>
+    <nav id={@id} class={["flex flex-col items-center gap-1", @class]} aria-label={@label}>
       <div class="join">
         <button
           id={"#{@prefix}-previous-page"}
@@ -83,6 +84,7 @@ defmodule GustWeb.Pagination do
           <.icon name="hero-chevron-right" class={icon_size(@compact)} />
         </button>
       </div>
+      <p id={"#{@id}-page-size"} class="text-xs text-base-content/60">{@size} per page</p>
     </nav>
     """
   end

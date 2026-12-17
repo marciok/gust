@@ -21,6 +21,26 @@ defmodule GustWeb.PaginationTest do
     test "collapses both sides in the middle" do
       assert page_labels(10, 20) == ["1", "…", "9", "10", "11", "…", "20"]
     end
+
+    test "shows the page size below the page buttons" do
+      html =
+        render_component(&Pagination.pagination/1,
+          id: "pager",
+          prefix: "test",
+          label: "Test pagination",
+          page: 1,
+          total: 3,
+          size: 25,
+          event: "select"
+        )
+
+      size =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#pager .join + #pager-page-size")
+
+      assert size |> LazyHTML.text() |> String.trim() == "25 per page"
+    end
   end
 
   describe "total_pages/2" do
@@ -59,6 +79,7 @@ defmodule GustWeb.PaginationTest do
         label: "Test pagination",
         page: page,
         total: total,
+        size: 10,
         event: "select"
       )
 

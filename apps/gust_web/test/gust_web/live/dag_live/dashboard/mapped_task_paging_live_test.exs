@@ -69,6 +69,7 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
       refute visible?(view, context.third)
       assert has_element?(view, "#mapped-task-page-1[data-running]")
       refute has_element?(view, "#mapped-task-page-2[data-running]")
+      assert view |> element("#mapped-task-pagination-page-size") |> render() =~ "2 per page"
     end
 
     test "keeps the group status when the failure is on another page",
