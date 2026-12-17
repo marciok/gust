@@ -145,7 +145,7 @@
       <div class="dag-card__title-row">
         <div class="flex flex-col gap-1">
           <div class="flex items-center gap-1">
-            <h3 class="dag-card__title text-base">{@item_name}</h3>
+            <h3 id="selected-item-title" class="dag-card__title text-base">{@item_name}</h3>
             <div
               :if={HealthCheckComponent.target(@selected_item)}
               class="tooltip tooltip-right"
@@ -218,7 +218,7 @@
       <div class="task-status-progress__bar"></div>
     </div>
 
-    <section class="dag-card__meta">
+    <section :if={@item_id || @item_inserted_at || @item_updated_at} class="dag-card__meta">
       <div :if={@item_id} class="dag-card__meta-item">
         <div class="dag-card__meta-label">ID</div>
         <div class="dag-card__meta-value" id="ID">
@@ -240,16 +240,21 @@
       </div>
     </section>
 
-    <section :if={@item_params && map_size(@item_params) > 0} class="dag-card__body">
-      <h4 id="run-params-title" class="text-sm font-semibold text-base-content/75">Params</h4>
-      <div class="mt-2">
+    <div :if={@item_params && map_size(@item_params) > 0}>
+      <.card_header
+        id="run-params-title"
+        icon="hero-adjustments-horizontal"
+        title="Params"
+        class="border-t"
+      />
+      <section class="dag-card__body">
         <.json_viewer
           id="run-params"
           value={@item_params}
           data-testid="run-params"
         />
-      </div>
-    </section>
+      </section>
+    </div>
 
     <section
       :if={@item_error && map_size(@item_error) > 0 && @item_status != :running}
@@ -302,180 +307,185 @@
       </div>
     </section>
 
-    <section :if={@item_result && map_size(@item_result) > 0} class="dag-card__body">
-      <h4 id="task-result-title" class="text-sm font-semibold text-base-content/75">Result</h4>
-      <div class="mt-2">
+    <div :if={@item_result && map_size(@item_result) > 0}>
+      <.card_header
+        id="task-result-title"
+        icon="hero-document-check"
+        title="Result"
+        class="border-t"
+      />
+      <section class="dag-card__body">
         <.json_viewer
           id="task-result"
           value={@item_result}
           open_href={~g"/tasks/#{@item_id}/result"}
           data-testid="task-result"
         />
-      </div>
-    </section>
+      </section>
+    </div>
 
-    <section
-      :if={is_nil(@item_result) and is_integer(@item_result_size)}
-      id="task-result-too-large"
-      class="dag-card__body"
-    >
-      <h4 class="text-sm font-semibold text-base-content/75">Result</h4>
-      <div class="dag-card__empty-item">
-        <p class="text-sm text-base-content/75">
-          This result is {format_bytes(@item_result_size)}, too large to preview here.
-        </p>
-        <.link
-          id="task-result-open-link"
-          href={~g"/tasks/#{@item_id}/result"}
-          target="_blank"
-          rel="noopener noreferrer"
-          class={["btn", "btn-xs", "btn-soft"]}
-        >
-          <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open result
-        </.link>
-      </div>
-    </section>
-
-    <section :if={@expanded_item_ids != []} id="mapped-task-runs-component" class="dag-card__body">
-      <div class="border-t border-base-content/20 -mx-4 mb-3" />
-      <h4 class="text-sm font-semibold text-base-content/75">
-        Mapped Tasks
-      </h4>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <label
-            for="select-all-mapped-tasks"
-            class="inline-flex h-8 items-center gap-2 rounded border border-base-content/20 bg-base-100 px-3 text-sm font-medium text-base-content/75"
+    <div :if={is_nil(@item_result) and is_integer(@item_result_size)}>
+      <.card_header icon="hero-document-check" title="Result" class="border-t" />
+      <section id="task-result-too-large" class="dag-card__body">
+        <div class="dag-card__empty-item">
+          <p class="text-sm text-base-content/75">
+            This result is {format_bytes(@item_result_size)}, too large to preview here.
+          </p>
+          <.link
+            id="task-result-open-link"
+            href={~g"/tasks/#{@item_id}/result"}
+            target="_blank"
+            rel="noopener noreferrer"
+            class={["btn", "btn-xs", "btn-soft"]}
           >
-            <input
-              type="checkbox"
-              name="select_all_mapped_tasks"
-              phx-click={JS.push("select_all_mapped_tasks")}
-              checked={@all_tasks_selected?}
-              disabled={@visible_mapped_tasks == []}
-              id="select-all-mapped-tasks"
-              class="checkbox checkbox-sm"
-            />
-            <span>
-              Select tasks
-              <span :if={@selected_task_ids != []} id="selected-mapped-tasks-count">
-                ({length(@selected_task_ids)})
-              </span>
-            </span>
-          </label>
+            <.icon name="hero-arrow-top-right-on-square" class="size-4" /> Open result
+          </.link>
         </div>
-        <.form
-          for={@mapped_task_status_form}
-          id="mapped-task-status-filter"
-          phx-change="filter_mapped_task_status"
-          class="mapped-task-status__filter-form"
-        >
-          <.input
-            id="mapped-task-status-filter-select"
-            field={@mapped_task_status_form[:status]}
-            type="select"
-            options={@mapped_task_status_options}
-            class="select select-bordered select-sm h-8 w-36"
-          />
-        </.form>
-      </div>
+      </section>
+    </div>
 
-      <.form
-        for={@task_selection_form}
-        id="mapped-task-selection-form"
-        phx-change="select_mapped_tasks"
-      >
-        <div class="overflow-x-auto overflow-y-auto max-h-96 mt-2">
-          <table id="mapped-task-runs" class="min-w-full divide-y divide-base-content/15">
-            <thead class="bg-base-200">
-              <tr>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Select
-                </th>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Index
-                </th>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Status
-                </th>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Task ID
-                </th>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Updated
-                </th>
-                <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
-                  Action
-                </th>
-              </tr>
-            </thead>
-            <tbody
-              id="mapped-task-run-list"
-              class="bg-base-100 divide-y divide-base-content/15"
-              phx-update="stream"
-            >
-              <tr :for={{id, task} <- @streams.mapped_tasks} id={id}>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <input
-                    id={"mapped-task-select-#{task.id}"}
-                    type="checkbox"
-                    name={@task_selection_form[:task_ids].name <> "[]"}
-                    value={task.id}
-                    checked={task.id in @selected_task_ids}
-                    class="checkbox checkbox-sm"
-                    aria-label={"Select mapped task #{task.map_index}"}
-                  />
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <span class="badge badge-xs">{task.map_index}</span>
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <.status_badge status={task.status} />
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content font-mono">
-                  {task.id}
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content">
-                  {strftime(task.updated_at)}
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <button
-                    class="btn btn-xs btn-soft"
-                    type="button"
-                    phx-click="show_mapped_task"
-                    phx-value-task-id={task.id}
-                    id={"show-mapped-task-#{task.id}"}
-                  >
-                    Show
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </.form>
-
-      <Pagination.pagination
-        :if={@mapped_task_paging}
-        id="mapped-task-pagination"
-        prefix="mapped-task"
-        label="Task runs pagination"
-        class="pt-3"
-        page={@mapped_task_paging.page}
-        total={@mapped_task_paging.total}
-        size={@mapped_task_paging.size}
-        running={@mapped_task_paging.running}
-        event="select_mapped_task_page"
-        compact
+    <div :if={@expanded_item_ids != []}>
+      <.card_header
+        id="mapped-tasks-header"
+        icon="hero-squares-2x2"
+        title="Mapped Tasks"
+        class="border-t"
       />
+      <section id="mapped-task-runs-component" class="dag-card__body">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <label
+              for="select-all-mapped-tasks"
+              class="inline-flex h-8 items-center gap-2 rounded border border-base-content/20 bg-base-100 px-3 text-sm font-medium text-base-content/75"
+            >
+              <input
+                type="checkbox"
+                name="select_all_mapped_tasks"
+                phx-click={JS.push("select_all_mapped_tasks")}
+                checked={@all_tasks_selected?}
+                disabled={@visible_mapped_tasks == []}
+                id="select-all-mapped-tasks"
+                class="checkbox checkbox-sm"
+              />
+              <span>
+                Select tasks
+                <span :if={@selected_task_ids != []} id="selected-mapped-tasks-count">
+                  ({length(@selected_task_ids)})
+                </span>
+              </span>
+            </label>
+          </div>
+          <.form
+            for={@mapped_task_status_form}
+            id="mapped-task-status-filter"
+            phx-change="filter_mapped_task_status"
+            class="mapped-task-status__filter-form"
+          >
+            <.input
+              id="mapped-task-status-filter-select"
+              field={@mapped_task_status_form[:status]}
+              type="select"
+              options={@mapped_task_status_options}
+              class="select select-bordered select-sm h-8 w-36"
+            />
+          </.form>
+        </div>
 
-      <Pagination.total id="mapped-task-count" count={@mapped_task_count} class="pt-3" />
-    </section>
+        <.form
+          for={@task_selection_form}
+          id="mapped-task-selection-form"
+          phx-change="select_mapped_tasks"
+        >
+          <div class="overflow-x-auto overflow-y-auto max-h-96 mt-2">
+            <table id="mapped-task-runs" class="min-w-full divide-y divide-base-content/15">
+              <thead class="bg-base-200">
+                <tr>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Select
+                  </th>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Index
+                  </th>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Status
+                  </th>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Task ID
+                  </th>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Updated
+                  </th>
+                  <th class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider">
+                    Action
+                  </th>
+                </tr>
+              </thead>
+              <tbody
+                id="mapped-task-run-list"
+                class="bg-base-100 divide-y divide-base-content/15"
+                phx-update="stream"
+              >
+                <tr :for={{id, task} <- @streams.mapped_tasks} id={id}>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    <input
+                      id={"mapped-task-select-#{task.id}"}
+                      type="checkbox"
+                      name={@task_selection_form[:task_ids].name <> "[]"}
+                      value={task.id}
+                      checked={task.id in @selected_task_ids}
+                      class="checkbox checkbox-sm"
+                      aria-label={"Select mapped task #{task.map_index}"}
+                    />
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    <span class="badge badge-xs">{task.map_index}</span>
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    <.status_badge status={task.status} />
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content font-mono">
+                    {task.id}
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content">
+                    {strftime(task.updated_at)}
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap">
+                    <button
+                      class="btn btn-xs btn-soft"
+                      type="button"
+                      phx-click="show_mapped_task"
+                      phx-value-task-id={task.id}
+                      id={"show-mapped-task-#{task.id}"}
+                    >
+                      Show
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </.form>
 
-    <section :if={@expanded_item_ids == []} class="dag-card__body">
-      <div class="border-t border-base-content/20 -mx-4 mb-4" />
-      <div class="flex flex-wrap items-center justify-between pb-3 gap-3">
-        <h4 class="text-sm font-semibold text-base-content/75">Logs</h4>
+        <Pagination.pagination
+          :if={@mapped_task_paging}
+          id="mapped-task-pagination"
+          prefix="mapped-task"
+          label="Task runs pagination"
+          class="pt-3"
+          page={@mapped_task_paging.page}
+          total={@mapped_task_paging.total}
+          size={@mapped_task_paging.size}
+          running={@mapped_task_paging.running}
+          event="select_mapped_task_page"
+          compact
+        />
+
+        <Pagination.total id="mapped-task-count" count={@mapped_task_count} class="pt-3" />
+      </section>
+    </div>
+
+    <div :if={@expanded_item_ids == []}>
+      <.card_header id="logs-header" icon="hero-document-text" title="Logs" class="border-t">
         <.form for={%{}} id="log-filter" phx-change="filter_logs" class="log-filter">
           <.input
             id="log-filter-level"
@@ -492,121 +502,115 @@
             class="select select-bordered select-sm w-28"
           />
         </.form>
-      </div>
-
-      <div
-        :if={@empty_logs}
-        id="logs-empty-state"
-        class="dag-card__empty-item"
-      >
-        <div class="min-w-0">
-          <p class="mt-1 text-sm text-base-content/70">
-            The selected item has not emitted any logs yet.
-          </p>
+      </.card_header>
+      <section class="dag-card__body">
+        <div
+          :if={@empty_logs}
+          id="logs-empty-state"
+          class="dag-card__empty-item"
+        >
+          <div class="min-w-0">
+            <p class="mt-1 text-sm text-base-content/70">
+              The selected item has not emitted any logs yet.
+            </p>
+          </div>
         </div>
-      </div>
 
-      <div class={[
-        "overflow-x-auto overflow-y-auto max-h-96",
-        @empty_logs && "hidden"
-      ]}>
-        <table class="min-w-full divide-y divide-base-content/15">
-          <thead class="bg-base-200">
-            <tr>
-              <th
-                scope="col"
-                class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-32"
-              >
-                Timestamp
-              </th>
+        <div class={[
+          "overflow-x-auto overflow-y-auto max-h-96",
+          @empty_logs && "hidden"
+        ]}>
+          <table class="min-w-full divide-y divide-base-content/15">
+            <thead class="bg-base-200">
+              <tr>
+                <th
+                  scope="col"
+                  class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-32"
+                >
+                  Timestamp
+                </th>
 
-              <th
-                scope="col"
-                class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-20"
-              >
-                Attempt
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-20"
-              >
-                Level
-              </th>
-              <th
-                scope="col"
-                class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider"
-              >
-                Content
-              </th>
-            </tr>
-          </thead>
+                <th
+                  scope="col"
+                  class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-20"
+                >
+                  Attempt
+                </th>
+                <th
+                  scope="col"
+                  class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider w-20"
+                >
+                  Level
+                </th>
+                <th
+                  scope="col"
+                  class="px-3 py-2 text-left text-xs font-medium text-base-content/70 uppercase tracking-wider"
+                >
+                  Content
+                </th>
+              </tr>
+            </thead>
 
-          <tbody
-            id="log-list"
-            class="bg-base-100 divide-y divide-base-content/15"
-            phx-update="stream"
-          >
-            <tr
-              :for={
-                {id,
-                 %Flows.Log{
-                   attempt: attempt,
-                   inserted_at: inserted_at,
-                   level: level,
-                   content: content
-                 }} <-
-                  @streams.logs
-              }
-              id={id}
+            <tbody
+              id="log-list"
+              class="bg-base-100 divide-y divide-base-content/15"
+              phx-update="stream"
             >
-              <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content font-mono">
-                {inserted_at}
-              </td>
-              <td class="px-3 py-2 whitespace-nowrap text-center align-middle">
-                <div class="text-xs badge">{attempt}</div>
-              </td>
-              <td class="px-3 py-2 whitespace-nowrap">
-                <.log_badge level={level} />
-              </td>
-              <td class="px-3 py-2 text-xs text-base-content bg-base-200">
-                {content}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+              <tr
+                :for={
+                  {id,
+                   %Flows.Log{
+                     attempt: attempt,
+                     inserted_at: inserted_at,
+                     level: level,
+                     content: content
+                   }} <-
+                    @streams.logs
+                }
+                id={id}
+              >
+                <td class="px-3 py-2 whitespace-nowrap text-xs text-base-content font-mono">
+                  {inserted_at}
+                </td>
+                <td class="px-3 py-2 whitespace-nowrap text-center align-middle">
+                  <div class="text-xs badge">{attempt}</div>
+                </td>
+                <td class="px-3 py-2 whitespace-nowrap">
+                  <.log_badge level={level} />
+                </td>
+                <td class="px-3 py-2 text-xs text-base-content bg-base-200">
+                  {content}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-      <Pagination.pagination
-        :if={@log_paging.total > 1}
-        id="log-pagination"
-        prefix="log"
-        label="Logs pagination"
-        class="pt-3"
-        page={@log_paging.page}
-        total={@log_paging.total}
-        size={@log_paging.size}
-        event="select_log_page"
-        compact
-      />
+        <Pagination.pagination
+          :if={@log_paging.total > 1}
+          id="log-pagination"
+          prefix="log"
+          label="Logs pagination"
+          class="pt-3"
+          page={@log_paging.page}
+          total={@log_paging.total}
+          size={@log_paging.size}
+          event="select_log_page"
+          compact
+        />
 
-      <Pagination.total
-        :if={match?(%Task{}, @selected_item)}
-        id="log-count"
-        count={@log_paging.count}
-        class="pt-3"
-      />
-    </section>
+        <Pagination.total
+          :if={match?(%Task{}, @selected_item)}
+          id="log-count"
+          count={@log_paging.count}
+          class="pt-3"
+        />
+      </section>
+    </div>
   </div>
 
   <div class="dag-card mb-4">
-    <section class="dag-card__header">
-      <div class="dag-card__title-row">
-        <h3 class={["dag-card__title dag-card__title-with-icon", "text-base"]}>
-          <.icon name="hero-chart-bar" class="h-5 w-5 text-sky-600" />
-          <span>Graph</span>
-        </h3>
-      </div>
-    </section>
+    <.card_header icon="hero-chart-bar" title="Graph" />
     <div class="dag-card__body">
       <div class="bg-base-200 p-3 rounded-lg border border-base-content/20 overflow-auto">
         <pre class="mermaid" phx-hook="Mermaid" id="mermaid-chart">
@@ -623,15 +627,9 @@ config:
   </div>
 
   <div class="dag-card mb-4">
-    <section class="dag-card__header">
-      <div class="dag-card__title-row">
-        <h3 class={["dag-card__title dag-card__title-with-icon", "text-base"]}>
-          <.icon name="hero-code-bracket" class="h-5 w-5 text-sky-600" />
-          <span>Code</span>
-        </h3>
-        <span id="reload-time" class="badge">{reload_time(@reload_dag_file)}</span>
-      </div>
-    </section>
+    <.card_header icon="hero-code-bracket" title="Code">
+      <span id="reload-time" class="badge">{reload_time(@reload_dag_file)}</span>
+    </.card_header>
 
     <div class="dag-card__body">
       <pre class={["rounded-md overflow-x-auto", "language-#{code_language(@dag_def)}"]}>

@@ -131,7 +131,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run_id}")
 
       assert has_element?(dashboard_live, ".breadcrumbs")
-      assert render(element(dashboard_live, "#selected-item h3")) =~ "Run #{run.id}"
+      assert render(element(dashboard_live, "#selected-item-title")) =~ "Run #{run.id}"
       assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{run.id}"
     end
 
@@ -396,7 +396,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert dashboard_live |> element("#updated-at") |> render() =~
                Calendar.strftime(task.updated_at, short_format)
 
-      assert render(element(dashboard_live, "#selected-item h3")) =~ task.name
+      assert render(element(dashboard_live, "#selected-item-title")) =~ task.name
       assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{task.id}"
 
       assert dashboard_live

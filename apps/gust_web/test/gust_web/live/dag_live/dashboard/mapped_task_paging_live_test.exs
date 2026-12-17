@@ -352,6 +352,9 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
       view = open_dashboard(conn, context)
 
       assert view |> element("#mapped-task-count") |> render() =~ "3"
+      assert has_element?(view, "#mapped-tasks-header .hero-squares-2x2")
+      refute has_element?(view, "#selected-item .dag-card__meta")
+      refute has_element?(view, "#logs-header")
 
       view |> element("#mapped-task-status-filter") |> render_change(%{"status" => "created"})
 

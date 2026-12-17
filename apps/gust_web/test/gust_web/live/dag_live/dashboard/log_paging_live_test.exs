@@ -49,6 +49,10 @@ defmodule GustWeb.DagLive.Dashboard.LogPagingLiveTest do
     assert has_log?(view, first)
     assert has_log?(view, second)
     refute has_element?(view, "#log-pagination")
+    assert has_element?(view, "#logs-header .hero-document-text")
+    assert has_element?(view, "#logs-header #log-filter")
+    assert has_element?(view, "#selected-item .dag-card__meta")
+    refute has_element?(view, "#mapped-tasks-header")
   end
 
   test "opens on the latest page and shows the page size", %{conn: conn} = context do

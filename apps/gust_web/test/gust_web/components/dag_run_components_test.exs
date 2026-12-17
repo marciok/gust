@@ -144,6 +144,31 @@ defmodule GustWeb.DagRunComponentsTest do
     end
   end
 
+  describe "card_header/1" do
+    test "renders the icon, title and slot in a header bar" do
+      html =
+        render_component(&DagRunComponents.card_header/1,
+          id: "header",
+          icon: "hero-chart-bar",
+          title: "Graph",
+          class: "border-t",
+          inner_block: [%{inner_block: fn _, _ -> "extra" end}]
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               document
+               |> LazyHTML.query("#header.dag-card__header.border-t h3 .hero-chart-bar")
+               |> Enum.to_list()
+
+      assert document |> LazyHTML.query("#header h3") |> LazyHTML.text() =~ "Graph"
+
+      assert document |> LazyHTML.query("#header .dag-card__title-row") |> LazyHTML.text() =~
+               "extra"
+    end
+  end
+
   describe "json_viewer/1" do
     test "renders escaped JSON source with toolbar actions" do
       html =
