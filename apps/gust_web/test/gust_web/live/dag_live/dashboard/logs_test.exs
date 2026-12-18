@@ -5,7 +5,8 @@ defmodule GustWeb.DagLive.Dashboard.LogsTest do
   alias Gust.Flows.Run
   alias GustWeb.DagLive.Dashboard.Logs
 
-  defp paging(attrs), do: Map.merge(%{level: "", page: 1, total: 1, count: 0, size: 2}, attrs)
+  defp paging(attrs),
+    do: Map.merge(%{level: "", page: 1, total: 1, count: 0, size: 2, last_id: nil}, attrs)
 
   describe "add/2" do
     test "inserts a log on the latest page while it has room" do
@@ -25,6 +26,16 @@ defmodule GustWeb.DagLive.Dashboard.LogsTest do
     test "only counts a log while an older page is shown" do
       assert {%{count: 5, total: 3, page: 1}, :none} =
                Logs.add(paging(%{count: 4, total: 2}), %Log{level: "info"})
+    end
+
+    test "ignores a log the loaded page already counted" do
+      paging = paging(%{count: 2, last_id: 7})
+
+      assert {^paging, :none} = Logs.add(paging, %Log{id: 7, level: "info"})
+      assert {^paging, :none} = Logs.add(paging, %Log{id: 6, level: "info"})
+
+      assert {%{count: 3, last_id: 8}, {:reset, _logs}} =
+               Logs.add(paging, %Log{id: 8, level: "info"})
     end
 
     test "ignores a log outside the level filter" do

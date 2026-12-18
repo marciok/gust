@@ -111,6 +111,25 @@ defmodule GustWeb.DagLive.Dashboard.LogPagingLiveTest do
     assert has_element?(view, "#log-page-3[aria-current='page']")
   end
 
+  test "does not count again a live log the page already loaded", %{conn: conn} = context do
+    [first, second] = create_logs(context, ["info", "info"])
+    view = open_dashboard(conn, context)
+
+    send_log(view, context, second)
+
+    assert has_log?(view, first)
+    assert has_log?(view, second)
+    refute has_element?(view, "#log-pagination")
+    assert view |> element("#log-count") |> render() =~ "2"
+
+    [third] = create_logs(context, ["info"])
+    send_log(view, context, third)
+    send_log(view, context, third)
+
+    assert has_element?(view, "#log-page-2[aria-current='page']")
+    assert view |> element("#log-count") |> render() =~ "3"
+  end
+
   test "keeps an older page still when a live log arrives", %{conn: conn} = context do
     [first, _second, _third] = create_logs(context, ["info", "info", "info"])
     view = open_dashboard(conn, context)

@@ -525,9 +525,9 @@ defmodule FlowsTest do
       assert ids.(Flows.get_logs_page(task.id, "info", 1, 1)) == [first.id]
       assert ids.(Flows.get_logs_page(task.id, "info", 2, 1)) == [third.id]
 
-      assert Flows.count_logs(task.id) == 3
-      assert Flows.count_logs(task.id, "info") == 2
-      assert Flows.count_logs(task.id, "error") == 0
+      assert Flows.count_logs(task.id) == {3, third.id}
+      assert Flows.count_logs(task.id, "info") == {2, third.id}
+      assert Flows.count_logs(task.id, "error") == {0, nil}
     end
   end
 

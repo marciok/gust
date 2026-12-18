@@ -210,10 +210,15 @@ defmodule Gust.Flows do
   end
 
   @doc """
-  Counts a task's logs, optionally filtered by level as in `get_logs/2`.
+  Counts a task's logs, optionally filtered by level as in `get_logs/2`, and
+  returns the count with the largest log id counted (`nil` when none).
   """
   def count_logs(task_id, level \\ nil) do
-    task_id |> logs_query(level) |> exclude(:order_by) |> Repo.aggregate(:count)
+    task_id
+    |> logs_query(level)
+    |> exclude(:order_by)
+    |> select([log], {count(log.id), max(log.id)})
+    |> Repo.one()
   end
 
   defp logs_query(task_id, level) do
