@@ -69,7 +69,7 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
       refute visible?(view, context.third)
       assert has_element?(view, "#mapped-task-page-1[data-running]")
       refute has_element?(view, "#mapped-task-page-2[data-running]")
-      assert has_element?(view, "#mapped-task-paging-summary")
+      assert view |> element("#mapped-task-pagination-page-size") |> render() =~ "2 per page"
     end
 
     test "keeps the group status when the failure is on another page",
@@ -351,11 +351,16 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
     test "filters across every page", %{conn: conn} = context do
       view = open_dashboard(conn, context)
 
+      assert view |> element("#mapped-task-count") |> render() =~ "3"
+      assert has_element?(view, "#mapped-tasks-header .hero-squares-2x2")
+      refute has_element?(view, "#selected-item .dag-card__meta")
+      refute has_element?(view, "#logs-header")
+
       view |> element("#mapped-task-status-filter") |> render_change(%{"status" => "created"})
 
       assert visible?(view, context.third)
       refute visible?(view, context.first)
-      refute has_element?(view, "#mapped-task-paging-summary")
+      assert view |> element("#mapped-task-count") |> render() =~ "1"
       refute has_element?(view, "[data-running]")
     end
   end
@@ -369,7 +374,6 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
     assert visible?(view, context.second)
     assert visible?(view, context.third)
     refute has_element?(view, "#mapped-task-pagination")
-    refute has_element?(view, "#mapped-task-paging-summary")
   end
 
   defp advance_to_second_page(view, context) do

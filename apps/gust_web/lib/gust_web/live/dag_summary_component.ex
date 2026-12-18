@@ -3,7 +3,22 @@ defmodule GustWeb.DagSummaryComponent do
   use GustWeb, :live_component
   alias Gust.DAG.Options
   alias Gust.DAG.Run.Trigger
+  alias Gust.DAG.Schedule
   alias Gust.Flows
+
+  @option_labels %{
+    schedule: "Schedule",
+    on_finished_callback: "On finished callback",
+    retention_max_count: "Retention",
+    concurrency: "Concurrency"
+  }
+
+  @option_ids %{
+    schedule: "schedule",
+    on_finished_callback: "callback",
+    retention_max_count: "retention",
+    concurrency: "concurrency"
+  }
 
   @impl true
   def update(assigns, socket) do
@@ -11,9 +26,7 @@ defmodule GustWeb.DagSummaryComponent do
      socket
      |> assign(assigns)
      |> assign(:show_run_history?, Map.has_key?(assigns, :recent_runs))
-     |> assign(:schedule, assigns.dag_def.options[:schedule])
-     |> assign(:retention_max_count, Options.max_count(assigns.dag_def))
-     |> assign(:concurrency, get_in(assigns.dag_def.options, [:runs, :concurrency]))
+     |> assign(:options, option_rows(assigns.dag_def))
      |> assign_new(:recent_runs, fn -> [] end)}
   end
 
@@ -27,6 +40,30 @@ defmodule GustWeb.DagSummaryComponent do
 
     {:noreply, socket |> assign(:dag, dag)}
   end
+
+  defp option_rows(dag_def) do
+    for {key, value} <- Options.defined(dag_def) do
+      %{id: @option_ids[key], label: @option_labels[key]}
+      |> Map.merge(format_option(key, value))
+    end
+  end
+
+  defp format_option(:schedule, schedule) do
+    description = Schedule.describe(schedule)
+    next_run = Schedule.next_run(schedule)
+
+    hint =
+      [description && schedule, next_run && "Next: #{strftime(next_run)}"]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" | ")
+
+    %{value: description || schedule, hint: hint}
+  end
+
+  defp format_option(:retention_max_count, max_count),
+    do: %{value: "max_count: #{max_count}", hint: ""}
+
+  defp format_option(_key, value), do: %{value: to_string(value), hint: ""}
 
   defp format_error(%CompileError{file: _file, description: description, line: _line}),
     do: description
@@ -117,20 +154,17 @@ defmodule GustWeb.DagSummaryComponent do
         </div>
       </section>
 
-      <section :if={@schedule || @retention_max_count || @concurrency} class="dag-card__meta">
-        <div :if={@schedule} id={"dag-schedule-#{@id}"} class="dag-card__meta-item">
-          <div class="dag-card__meta-label">Schedule</div>
-          <div class="dag-card__meta-value">{@schedule}</div>
-        </div>
-        <div :if={@retention_max_count} id={"dag-retention-#{@id}"} class="dag-card__meta-item">
-          <div class="dag-card__meta-label">Retention</div>
-          <div class="dag-card__meta-value">
-            max_count: {@retention_max_count}
+      <section :if={@options != []} class="dag-card__meta">
+        <div :for={option <- @options} id={"dag-#{option.id}-#{@id}"} class="dag-card__meta-item">
+          <div class="dag-card__meta-label">{option.label}</div>
+          <div class="dag-card__meta-value">{option.value}</div>
+          <div
+            :if={option.hint != ""}
+            id={"dag-#{option.id}-hint-#{@id}"}
+            class="dag-card__meta-hint"
+          >
+            {option.hint}
           </div>
-        </div>
-        <div :if={@concurrency} id={"dag-concurrency-#{@id}"} class="dag-card__meta-item">
-          <div class="dag-card__meta-label">Concurrency</div>
-          <div class="dag-card__meta-value">{@concurrency}</div>
         </div>
       </section>
     </div>

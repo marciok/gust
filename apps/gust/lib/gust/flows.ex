@@ -192,23 +192,42 @@ defmodule Gust.Flows do
   @doc """
   Gets logs for a task, optionally filtered by level.
 
-  Logs are ordered by their insertion timestamp in ascending order.
-
+  Logs are ordered by their insertion timestamp in ascending order, then by ID
+  for logs inserted in the same second.
   """
-  def get_logs(task_id, level \\ nil) do
+  def get_logs(task_id, level \\ nil), do: task_id |> logs_query(level) |> Repo.all()
+
+  @doc """
+  Gets one page of a task's logs, ordered and filtered as in `get_logs/2`.
+  Pages start at 1.
+  """
+  def get_logs_page(task_id, level, page, size) do
+    task_id
+    |> logs_query(level)
+    |> limit(^size)
+    |> offset(^((page - 1) * size))
+    |> Repo.all()
+  end
+
+  @doc """
+  Counts a task's logs, optionally filtered by level as in `get_logs/2`, and
+  returns the count with the largest log id counted (`nil` when none).
+  """
+  def count_logs(task_id, level \\ nil) do
+    task_id
+    |> logs_query(level)
+    |> exclude(:order_by)
+    |> select([log], {count(log.id), max(log.id)})
+    |> Repo.one()
+  end
+
+  defp logs_query(task_id, level) do
     query =
       Log
       |> where(task_id: ^task_id)
-      |> order_by([log], asc: log.inserted_at)
+      |> order_by([log], asc: log.inserted_at, asc: log.id)
 
-    query =
-      if level in [nil, ""] do
-        query
-      else
-        where(query, [log], log.level == ^level)
-      end
-
-    Repo.all(query)
+    if level in [nil, ""], do: query, else: where(query, [log], log.level == ^level)
   end
 
   @doc """
@@ -228,6 +247,49 @@ defmodule Gust.Flows do
   def get_task!(id), do: Repo.get!(Task, id)
 
   def get_task(id), do: Repo.get(Task, id)
+
+  @doc """
+  Gets a single task, loading its result only when its JSON text fits in
+  the `:max_result_bytes` option. `result_size` holds the byte size of the result's JSON
+  text; when it is larger than `:max_result_bytes`, `result` is `nil` and the
+  result never leaves the database.
+
+  Raises `Ecto.NoResultsError` if the Task does not exist.
+  """
+  def get_task!(id, opts) do
+    Task |> with_result_limit(Keyword.fetch!(opts, :max_result_bytes)) |> Repo.get!(id)
+  end
+
+  @doc """
+  Gets the result of a task as pretty-printed JSON text, formatted by the
+  database. Returns `nil` if the Task does not exist.
+  """
+  def get_task_result_json(id) do
+    Task
+    |> where(id: ^id)
+    |> select([task], fragment("jsonb_pretty(?)", task.result))
+    |> Repo.one()
+  end
+
+  defp with_result_limit(query, max_result_bytes) do
+    fields = Task.__schema__(:fields) -- [:result]
+
+    query
+    |> select([task], struct(task, ^fields))
+    |> select_merge([task], %{
+      result:
+        type(
+          fragment(
+            "CASE WHEN octet_length(?::text) <= ? THEN ? END",
+            task.result,
+            ^max_result_bytes,
+            task.result
+          ),
+          :map
+        ),
+      result_size: fragment("octet_length(?::text)", task.result)
+    })
+  end
 
   @doc """
   Gets task statuses for the given task IDs.
@@ -516,11 +578,20 @@ defmodule Gust.Flows do
 
   @doc """
   Gets a task by name, run ID, and map index.
+
+  Pass `max_result_bytes: n` to load the result only when it fits, as in
+  `get_task!/2`.
   """
-  def get_task_by_name(name, run_id, map_index) do
+  def get_task_by_name(name, run_id, map_index, opts \\ []) do
     query =
       Task
       |> where(run_id: ^run_id, name: ^name)
+
+    query =
+      case Keyword.fetch(opts, :max_result_bytes) do
+        {:ok, max_result_bytes} -> with_result_limit(query, max_result_bytes)
+        :error -> query
+      end
 
     query =
       if is_nil(map_index) do
@@ -611,27 +682,26 @@ defmodule Gust.Flows do
   end
 
   @doc """
-  Gets a DAG with its runs and tasks preloaded, with pagination for runs.
+  Gets a DAG with its runs preloaded for the run-history grid, with pagination
+  for runs.
 
-  Tasks are loaded with only the fields required by the run-history grid.
-  Use the task or run detail functions when payload fields are needed.
+  Each run's `tasks` holds one task per distinct name and status in the run,
+  with only `run_id`, `name` and `status` loaded. A run with thousands of
+  mapped instances loads a handful of rows instead of every instance. Use the
+  task or run detail functions when individual tasks are needed.
 
   The `:limit` option is required. Pass `:offset` for normal pagination or
   `:pinned_run_id` to load a window containing the pinned followed by older
   runs. The pinned must belong to the named DAG.
   """
-  def get_dag_with_runs_and_tasks!(name, opts) do
+  def get_dag_with_statuses!(name, opts) do
     limit = Keyword.fetch!(opts, :limit)
-
-    tasks_q =
-      from t in Task,
-        select: struct(t, [:id, :name, :status, :map_index, :run_id])
 
     runs_q =
       from r in Run,
         order_by: [desc: r.inserted_at, desc: r.id],
         limit: ^limit,
-        preload: [tasks: ^tasks_q]
+        preload: [tasks: ^task_statuses_query()]
 
     runs_q = apply_run_window(runs_q, name, opts)
 
@@ -640,6 +710,21 @@ defmodule Gust.Flows do
         where: d.name == ^name,
         preload: [runs: ^runs_q]
     )
+  end
+
+  @doc """
+  Gets a run with its tasks loaded as in `get_dag_with_statuses!/2`:
+  one task per distinct name and status, with only `run_id`, `name` and
+  `status` set.
+
+  Raises `Ecto.NoResultsError` if the Run does not exist.
+  """
+  def get_run_with_statuses!(id) do
+    get_run!(id) |> Repo.preload(tasks: task_statuses_query())
+  end
+
+  defp task_statuses_query do
+    from t in Task, distinct: true, select: struct(t, [:run_id, :name, :status])
   end
 
   defp apply_run_window(query, name, opts) do

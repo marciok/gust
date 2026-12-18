@@ -268,7 +268,7 @@
   }
 
   .dag-card__run-history {
-    @apply px-4 pt-4;
+    @apply px-4 pt-4 pb-4;
   }
 
   .dag-card__run-history-line {
@@ -291,16 +291,108 @@
     @apply text-sm text-base-content;
   }
 
+  .dag-card__meta-hint {
+    @apply mt-1 text-xs font-mono text-base-content/60;
+  }
+
   .dag-card__body {
     @apply p-4;
   }
 
-  .json-viewer__code[class*="language-"] {
-    @apply m-0 max-h-96 overflow-auto rounded-lg border border-slate-700/90 bg-slate-950 p-4 text-xs leading-relaxed shadow-sm;
+  .dag-card__empty-item {
+    @apply flex items-start gap-3 rounded-lg border border-dashed border-base-content/25 bg-base-200 px-4 py-5;
   }
 
-  .json-viewer__code code[class*="language-"] {
-    @apply block min-w-max text-xs leading-relaxed;
+
+  .json-viewer {
+    @apply overflow-hidden rounded-lg border border-slate-700/90 bg-slate-950 font-mono text-xs leading-relaxed text-slate-200 shadow-sm;
+  }
+
+  .json-viewer__toolbar {
+    @apply flex flex-wrap items-center justify-end gap-1 border-b border-slate-700/90 bg-slate-900 px-2 py-1.5;
+  }
+
+  .json-viewer__action {
+    @apply inline-flex cursor-pointer items-center gap-1 rounded px-2 py-1 font-sans text-xs font-medium text-slate-300 transition-colors hover:bg-slate-700/70 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-400;
+  }
+
+  .json-viewer__source {
+    @apply m-0 max-h-96 overflow-auto whitespace-pre p-4;
+  }
+
+  .json-viewer__tree {
+    @apply hidden max-h-96 overflow-auto p-4;
+  }
+
+  .json-viewer--ready .json-viewer__source {
+    @apply hidden;
+  }
+
+  .json-viewer--ready .json-viewer__tree {
+    @apply block;
+  }
+
+  .json-viewer__line {
+    @apply whitespace-pre-wrap break-all;
+  }
+
+  .json-viewer__children {
+    @apply ml-2 border-l border-slate-700/70 pl-4;
+  }
+
+  .json-viewer__summary {
+    @apply relative -ml-4 cursor-pointer list-none rounded pl-4 hover:bg-slate-800/70 focus-visible:outline focus-visible:outline-1 focus-visible:outline-sky-400;
+  }
+
+  .json-viewer__summary::-webkit-details-marker {
+    @apply hidden;
+  }
+
+  .json-viewer__summary::before {
+    content: "▸";
+    @apply absolute left-1 text-slate-500 transition-transform;
+  }
+
+  .json-viewer__node[open] > .json-viewer__summary::before {
+    @apply rotate-90;
+  }
+
+  .json-viewer__node[open] > .json-viewer__summary .json-viewer__preview,
+  .json-viewer__node:not([open]) > .json-viewer__closing {
+    @apply hidden;
+  }
+
+  .json-viewer__key {
+    @apply text-sky-300;
+  }
+
+  .json-viewer__index {
+    @apply text-slate-500;
+  }
+
+  .json-viewer__string {
+    @apply text-emerald-300;
+  }
+
+  .json-viewer__number {
+    @apply text-amber-300;
+  }
+
+  .json-viewer__boolean {
+    @apply text-fuchsia-300;
+  }
+
+  .json-viewer__null {
+    @apply italic text-slate-400;
+  }
+
+  .json-viewer__punct,
+  .json-viewer__ellipsis {
+    @apply text-slate-400;
+  }
+
+  .json-viewer__count {
+    @apply ml-2 font-sans text-[0.7rem] text-slate-500;
   }
 
   .dag-card__footer {

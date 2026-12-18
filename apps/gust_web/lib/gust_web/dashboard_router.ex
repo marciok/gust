@@ -37,6 +37,7 @@ defmodule GustWeb.DashboardRouter do
         live_session session_name, session_opts do
           get "/css-:md5", GustWeb.Dashboard.Assets, :css, as: :gust_dashboard_asset
           get "/js-:md5", GustWeb.Dashboard.Assets, :js, as: :gust_dashboard_asset
+          get "/tasks/:id/result", GustWeb.Dashboard.TaskResult, :show, as: :gust_task_result
 
           live "/dags", GustWeb.DagLive.Index, :index
           live "/dags/:name/dashboard", GustWeb.DagLive.Dashboard, :dashboard

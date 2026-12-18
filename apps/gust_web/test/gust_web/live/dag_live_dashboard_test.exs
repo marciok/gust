@@ -131,8 +131,8 @@ defmodule GustWeb.DagLiveDashboardTest do
       {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run_id}")
 
       assert has_element?(dashboard_live, ".breadcrumbs")
-      assert render(element(dashboard_live, "#selected-item")) =~ "Selected Run #{run.id}"
-      assert render(element(dashboard_live, "#selected-item")) =~ "ID #{run.id}"
+      assert render(element(dashboard_live, "#selected-item-title")) =~ "Run #{run.id}"
+      assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{run.id}"
     end
 
     test "only shows the retry tooltip while the selected task is awaiting its retry", %{
@@ -396,8 +396,8 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert dashboard_live |> element("#updated-at") |> render() =~
                Calendar.strftime(task.updated_at, short_format)
 
-      assert render(element(dashboard_live, "#selected-item")) =~ "Selected #{task.name}"
-      assert render(element(dashboard_live, "#selected-item")) =~ "ID #{task.id}"
+      assert render(element(dashboard_live, "#selected-item-title")) =~ task.name
+      assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{task.id}"
 
       assert dashboard_live
              |> element("##{task.name}-at-run-#{run.id}.selected")
@@ -452,7 +452,67 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert task_result_html =~ result |> Map.values() |> Enum.join()
       assert task_result_html =~ result |> Map.keys() |> Enum.join()
       assert has_element?(dashboard_live, "#task-result-title")
-      assert has_element?(dashboard_live, "#task-result-code[phx-hook='CodeHighlight']")
+      assert has_element?(dashboard_live, "#task-result[phx-hook='JsonViewer']")
+      assert has_element?(dashboard_live, "#task-result-tree[phx-update='ignore']")
+
+      for action <- ~w(expand-all collapse-all copy) do
+        assert has_element?(
+                 dashboard_live,
+                 "#task-result-#{action}[data-json-action='#{action}']"
+               )
+      end
+
+      refute has_element?(dashboard_live, "#task-result-too-large")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#task-result-open[href="#{~g"/tasks/#{task.id}/result"}"])
+             )
+    end
+
+    test "uses the configured max result preview size", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      previous = Application.fetch_env(:gust_web, :max_task_result_size)
+      Application.put_env(:gust_web, :max_task_result_size, 10)
+
+      on_exit(fn ->
+        case previous do
+          {:ok, value} -> Application.put_env(:gust_web, :max_task_result_size, value)
+          :error -> Application.delete_env(:gust_web, :max_task_result_size)
+        end
+      end)
+
+      Flows.update_task_result(task, %{"less_than_jake" => "Sleep It Off"})
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      refute has_element?(dashboard_live, "#task-result")
+      assert has_element?(dashboard_live, "#task-result-too-large")
+    end
+
+    test "links to a separate page instead of previewing a large result", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      Flows.update_task_result(task, %{"data" => String.duplicate("x", 150_000)})
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      refute has_element?(dashboard_live, "#task-result")
+      assert has_element?(dashboard_live, "#task-result-too-large")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#task-result-open-link[href="#{~g"/tasks/#{task.id}/result"}"])
+             )
     end
 
     test "display task error", %{
@@ -1394,7 +1454,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert params_html =~ "ford"
       assert params_html =~ "ranger"
       assert has_element?(dashboard_live, "#run-params-title")
-      assert has_element?(dashboard_live, "#run-params-code[phx-hook='CodeHighlight']")
+      assert has_element?(dashboard_live, "#run-params[phx-hook='JsonViewer']")
     end
 
     test "hide run params section when params are empty", %{
