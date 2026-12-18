@@ -121,23 +121,23 @@ defmodule Gust.DAG.Options do
   end
 
   @doc """
-  Returns every option of a DAG definition, in the order of the list above,
-  with the value it falls back to when unset: `nil` for no schedule, no
-  callback and no retention (runs are kept), and `:parallel` concurrency.
+  Returns the options a DAG definition sets, in the order of the list above,
+  leaving out the ones it doesn't set.
   """
-  @spec effective(Definition.t()) :: [
-          schedule: String.t() | nil,
-          on_finished_callback: atom() | String.t() | nil,
-          retention_max_count: pos_integer() | nil,
+  @spec defined(Definition.t()) :: [
+          schedule: String.t(),
+          on_finished_callback: atom() | String.t(),
+          retention_max_count: pos_integer(),
           concurrency: :parallel | :sequential
         ]
-  def effective(%Definition{options: options} = dag_def) do
+  def defined(%Definition{options: options}) do
     [
       schedule: options[:schedule],
       on_finished_callback: options[:on_finished_callback],
       retention_max_count: retention_max_count(options),
-      concurrency: concurrency(dag_def)
+      concurrency: get_in(options, [:runs, :concurrency])
     ]
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp retention_max_count(options), do: get_in(options, [:runs, :retention, :max_count])

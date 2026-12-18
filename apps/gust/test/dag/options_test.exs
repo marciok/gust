@@ -191,31 +191,35 @@ defmodule DAG.OptionsTest do
     end
   end
 
-  describe "effective/1" do
-    test "falls back to the defaults for unset options" do
-      assert [
-               schedule: nil,
-               on_finished_callback: nil,
-               retention_max_count: nil,
-               concurrency: :parallel
-             ] == Options.effective(%Definition{options: []})
+  describe "defined/1" do
+    test "is empty when the dag sets no option" do
+      assert [] == Options.defined(%Definition{options: []})
+      assert [] == Options.defined(%Definition{options: [runs: []]})
     end
 
-    test "returns the options the dag sets" do
+    test "returns only the options the dag sets, in order" do
+      dag_def = %Definition{
+        options: [runs: [concurrency: :sequential], on_finished_callback: "done"]
+      }
+
+      assert [on_finished_callback: "done", concurrency: :sequential] == Options.defined(dag_def)
+    end
+
+    test "returns every option when all are set" do
       dag_def = %Definition{
         options: [
           schedule: "@daily",
-          on_finished_callback: "done",
-          runs: [retention: [max_count: 3], concurrency: :sequential]
+          on_finished_callback: :done,
+          runs: [retention: [max_count: 3], concurrency: :parallel]
         ]
       }
 
       assert [
                schedule: "@daily",
-               on_finished_callback: "done",
+               on_finished_callback: :done,
                retention_max_count: 3,
-               concurrency: :sequential
-             ] == Options.effective(dag_def)
+               concurrency: :parallel
+             ] == Options.defined(dag_def)
     end
   end
 

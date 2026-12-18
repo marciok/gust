@@ -19,12 +19,6 @@ defmodule GustWeb.DagSummaryComponent do
     concurrency: "concurrency"
   }
 
-  @option_fallbacks %{
-    schedule: "manual only",
-    on_finished_callback: "none",
-    retention_max_count: "keep all runs"
-  }
-
   @impl true
   def update(assigns, socket) do
     {:ok,
@@ -47,12 +41,11 @@ defmodule GustWeb.DagSummaryComponent do
   end
 
   defp option_rows(dag_def) do
-    for {key, value} <- Options.effective(dag_def) do
+    for {key, value} <- Options.defined(dag_def) do
       %{id: @option_ids[key], label: @option_labels[key], value: format_option(key, value)}
     end
   end
 
-  defp format_option(key, nil), do: @option_fallbacks[key]
   defp format_option(:retention_max_count, max_count), do: "max_count: #{max_count}"
   defp format_option(_key, value), do: to_string(value)
 
@@ -145,7 +138,7 @@ defmodule GustWeb.DagSummaryComponent do
         </div>
       </section>
 
-      <section class="dag-card__meta">
+      <section :if={@options != []} class="dag-card__meta">
         <div :for={option <- @options} id={"dag-#{option.id}-#{@id}"} class="dag-card__meta-item">
           <div class="dag-card__meta-label">{option.label}</div>
           <div class="dag-card__meta-value">{option.value}</div>

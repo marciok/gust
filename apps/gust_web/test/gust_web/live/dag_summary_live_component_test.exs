@@ -108,7 +108,7 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
   end
 
   describe "options" do
-    test "shows every option, falling back to its default when unset", %{
+    test "hides the options section when no option is set", %{
       conn: conn,
       dag: dag,
       dag_def: dag_def
@@ -120,17 +120,25 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
           dag_def: %{dag_def | options: []}
         })
 
-      for {key, fallback} <- [
-            {"schedule", "manual only"},
-            {"callback", "none"},
-            {"retention", "keep all runs"},
-            {"concurrency", "parallel"}
-          ] do
-        assert dag_summary |> element("#dag-#{key}-#{dag.id}") |> render() =~ fallback
+      refute has_element?(dag_summary, ".dag-card__meta")
+    end
+
+    test "shows only the options the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: [on_finished_callback: :notify]}
+        })
+
+      assert dag_summary |> element("#dag-callback-#{dag.id}") |> render() =~ "notify"
+
+      for key <- ~w(schedule retention concurrency) do
+        refute has_element?(dag_summary, "#dag-#{key}-#{dag.id}")
       end
     end
 
-    test "shows the options the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
+    test "shows every option the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
       options = [
         schedule: "* * * * *",
         on_finished_callback: :notify,
