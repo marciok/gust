@@ -291,6 +291,10 @@
     @apply text-sm text-base-content;
   }
 
+  .dag-card__meta-hint {
+    @apply mt-1 text-xs font-mono text-base-content/60;
+  }
+
   .dag-card__body {
     @apply p-4;
   }

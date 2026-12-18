@@ -3,6 +3,7 @@ defmodule GustWeb.DagSummaryComponent do
   use GustWeb, :live_component
   alias Gust.DAG.Options
   alias Gust.DAG.Run.Trigger
+  alias Gust.DAG.Schedule
   alias Gust.Flows
 
   @option_labels %{
@@ -42,12 +43,27 @@ defmodule GustWeb.DagSummaryComponent do
 
   defp option_rows(dag_def) do
     for {key, value} <- Options.defined(dag_def) do
-      %{id: @option_ids[key], label: @option_labels[key], value: format_option(key, value)}
+      %{id: @option_ids[key], label: @option_labels[key]}
+      |> Map.merge(format_option(key, value))
     end
   end
 
-  defp format_option(:retention_max_count, max_count), do: "max_count: #{max_count}"
-  defp format_option(_key, value), do: to_string(value)
+  defp format_option(:schedule, schedule) do
+    description = Schedule.describe(schedule)
+    next_run = Schedule.next_run(schedule)
+
+    hint =
+      [description && schedule, next_run && "Next: #{strftime(next_run)}"]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.join(" | ")
+
+    %{value: description || schedule, hint: hint}
+  end
+
+  defp format_option(:retention_max_count, max_count),
+    do: %{value: "max_count: #{max_count}", hint: ""}
+
+  defp format_option(_key, value), do: %{value: to_string(value), hint: ""}
 
   defp format_error(%CompileError{file: _file, description: description, line: _line}),
     do: description
@@ -142,6 +158,13 @@ defmodule GustWeb.DagSummaryComponent do
         <div :for={option <- @options} id={"dag-#{option.id}-#{@id}"} class="dag-card__meta-item">
           <div class="dag-card__meta-label">{option.label}</div>
           <div class="dag-card__meta-value">{option.value}</div>
+          <div
+            :if={option.hint != ""}
+            id={"dag-#{option.id}-hint-#{@id}"}
+            class="dag-card__meta-hint"
+          >
+            {option.hint}
+          </div>
         </div>
       </section>
     </div>

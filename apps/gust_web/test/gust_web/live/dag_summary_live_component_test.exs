@@ -153,13 +153,66 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
         })
 
       for {key, value} <- [
-            {"schedule", "* * * * *"},
+            {"schedule", "Every minute"},
             {"callback", "notify"},
             {"retention", "max_count: 5000"},
             {"concurrency", "sequential"}
           ] do
         assert dag_summary |> element("#dag-#{key}-#{dag.id}") |> render() =~ value
       end
+    end
+
+    test "describes the schedule with its expression and next run", %{
+      conn: conn,
+      dag: dag,
+      dag_def: dag_def
+    } do
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: [schedule: "@daily"]}
+        })
+
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "Every day at 00:00"
+
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "@daily"
+      assert hint =~ "Next: 00:00:00"
+    end
+
+    test "shows the expression it can't describe as the value", %{
+      conn: conn,
+      dag: dag,
+      dag_def: dag_def
+    } do
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: [schedule: "0 9-17 * * *"]}
+        })
+
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "0 9-17 * * *"
+
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "Next: "
+      refute hint =~ "9-17"
+    end
+
+    test "shows no next run for @reboot", %{conn: conn, dag: dag, dag_def: dag_def} do
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: [schedule: "@reboot"]}
+        })
+
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "At startup"
+
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "@reboot"
+      refute hint =~ "Next"
     end
   end
 end
