@@ -1,6 +1,6 @@
 defmodule GustWeb.DagLive.Dashboard do
-  alias __MODULE__.{Logs, MappedTasks, SelectedItem, TaskActions, UpdateBatcher}
-  alias Gust.DAG.{Loader, TaskStatus}
+  alias __MODULE__.{ActionsModal, Logs, MappedTasks, SelectedItem, TaskActions, UpdateBatcher}
+  alias Gust.DAG.Loader
   alias Gust.DAG.Run.ErrorReporter.ExternalReference
   alias Gust.DAG.Run.Trigger
   alias Gust.Flows
@@ -604,22 +604,6 @@ defmodule GustWeb.DagLive.Dashboard do
     |> clear_task_selection()
     |> stream_mapped_tasks(socket.assigns.selected_item, socket.assigns.mapped_task_status)
   end
-
-  defp cancelable?([%Task{} | _tasks] = tasks, _status, selected_ids),
-    do: MappedTasks.cancelable?(tasks, selected_ids)
-
-  defp cancelable?(%Task{}, status, _selected_ids), do: TaskStatus.cancellable?(status)
-  defp cancelable?(_item, _status, _selected_ids), do: false
-
-  defp restartable?([%Task{} | _tasks] = tasks, _status, selected_ids),
-    do: MappedTasks.restartable?(tasks, selected_ids)
-
-  defp restartable?(_item, status, _selected_ids), do: TaskStatus.restartable?(status)
-
-  defp restartable_group?(tasks), do: MappedTasks.restartable?(tasks)
-
-  defp action_label(action, [_task | _tasks], _item_name), do: "#{action} selected"
-  defp action_label(action, _item, item_name), do: "#{action} `#{item_name}`"
 
   defp assign_item_attrs(socket, selected_item) do
     assign(socket, SelectedItem.attributes(selected_item))

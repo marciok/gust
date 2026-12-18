@@ -144,16 +144,7 @@
     <section class="dag-card__header">
       <div class="dag-card__title-row">
         <div class="flex flex-col gap-1">
-          <div class="flex items-center gap-1">
-            <h3 id="selected-item-title" class="dag-card__title text-base">{@item_name}</h3>
-            <div
-              :if={HealthCheckComponent.target(@selected_item)}
-              class="tooltip tooltip-right"
-              data-tip="Health check"
-            >
-              <HealthCheckComponent.trigger id="health-check" />
-            </div>
-          </div>
+          <h3 id="selected-item-title" class="dag-card__title text-base">{@item_name}</h3>
           <%!-- <span :if={@item_id} class="text-sm text-base-content/70">ID {@item_id}</span> --%>
         </div>
         <.live_component
@@ -162,48 +153,7 @@
           status={@item_status}
           item={@selected_item}
         />
-        <details id="selected-item-actions" class="dropdown dropdown-end">
-          <summary id="actions" class="btn btn-primary">
-            <.icon name="hero-chevron-down" class="h-4 w-4" /> Actions
-          </summary>
-          <ul class="menu dropdown-content bg-base-100 rounded-box z-1 w-56 p-2 shadow-sm">
-            <li :if={@expanded_item_ids != [] && @selected_task_ids == []}>
-              <button
-                id="restart-all"
-                type="button"
-                phx-click="restart_all"
-                disabled={!restartable_group?(@selected_item)}
-                class="btn btn-sm btn-soft btn-warning justify-start"
-              >
-                <.icon name="hero-arrow-path" class="h-4 w-4" /> Restart all `{@item_name}`
-              </button>
-            </li>
-            <li>
-              <button
-                id="restart"
-                type="button"
-                phx-click="restart"
-                disabled={!restartable?(@selected_item, @item_status, @selected_task_ids)}
-                class="btn btn-sm btn-soft btn-warning justify-start"
-              >
-                <.icon name="hero-arrow-path" class="h-4 w-4" />
-                {action_label("Restart", @selected_item, @item_name)}
-              </button>
-            </li>
-            <li>
-              <button
-                id="cancel"
-                type="button"
-                phx-click="cancel"
-                disabled={!cancelable?(@selected_item, @item_status, @selected_task_ids)}
-                class="btn btn-sm btn-soft btn-error justify-start"
-              >
-                <.icon name="hero-x-mark" class="h-4 w-4" />
-                {action_label("Cancel", @selected_item, @item_name)}
-              </button>
-            </li>
-          </ul>
-        </details>
+        <ActionsModal.button />
       </div>
     </section>
 
@@ -639,6 +589,15 @@ config:
         </pre>
     </div>
   </div>
+
+  <ActionsModal.modal
+    :if={@selected_item}
+    item={@selected_item}
+    item_name={@item_name}
+    item_status={@item_status}
+    selected_task_ids={@selected_task_ids}
+    show_restart_all={@expanded_item_ids != [] && @selected_task_ids == []}
+  />
 
   <.live_component
     module={HealthCheckComponent}
