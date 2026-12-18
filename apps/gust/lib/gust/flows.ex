@@ -192,23 +192,42 @@ defmodule Gust.Flows do
   @doc """
   Gets logs for a task, optionally filtered by level.
 
-  Logs are ordered by their insertion timestamp in ascending order.
-
+  Logs are ordered by their insertion timestamp in ascending order, then by ID
+  for logs inserted in the same second.
   """
-  def get_logs(task_id, level \\ nil) do
+  def get_logs(task_id, level \\ nil), do: task_id |> logs_query(level) |> Repo.all()
+
+  @doc """
+  Gets one page of a task's logs, ordered and filtered as in `get_logs/2`.
+  Pages start at 1.
+  """
+  def get_logs_page(task_id, level, page, size) do
+    task_id
+    |> logs_query(level)
+    |> limit(^size)
+    |> offset(^((page - 1) * size))
+    |> Repo.all()
+  end
+
+  @doc """
+  Counts a task's logs, optionally filtered by level as in `get_logs/2`, and
+  returns the count with the largest log id counted (`nil` when none).
+  """
+  def count_logs(task_id, level \\ nil) do
+    task_id
+    |> logs_query(level)
+    |> exclude(:order_by)
+    |> select([log], {count(log.id), max(log.id)})
+    |> Repo.one()
+  end
+
+  defp logs_query(task_id, level) do
     query =
       Log
       |> where(task_id: ^task_id)
-      |> order_by([log], asc: log.inserted_at)
+      |> order_by([log], asc: log.inserted_at, asc: log.id)
 
-    query =
-      if level in [nil, ""] do
-        query
-      else
-        where(query, [log], log.level == ^level)
-      end
-
-    Repo.all(query)
+    if level in [nil, ""], do: query, else: where(query, [log], log.level == ^level)
   end
 
   @doc """

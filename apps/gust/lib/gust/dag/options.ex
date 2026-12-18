@@ -120,6 +120,26 @@ defmodule Gust.DAG.Options do
     get_in(options, [:runs, :concurrency]) || :parallel
   end
 
+  @doc """
+  Returns the options a DAG definition sets, in the order of the list above,
+  leaving out the ones it doesn't set.
+  """
+  @spec defined(Definition.t()) :: [
+          schedule: String.t(),
+          on_finished_callback: atom() | String.t(),
+          retention_max_count: pos_integer(),
+          concurrency: :parallel | :sequential
+        ]
+  def defined(%Definition{options: options}) do
+    [
+      schedule: options[:schedule],
+      on_finished_callback: options[:on_finished_callback],
+      retention_max_count: retention_max_count(options),
+      concurrency: get_in(options, [:runs, :concurrency])
+    ]
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
   defp retention_max_count(options), do: get_in(options, [:runs, :retention, :max_count])
 
   defp diagnostic(file_path, message, severity) do

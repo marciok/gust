@@ -5,7 +5,7 @@ defmodule GustWeb.HealthCheckComponent do
   Owns everything about the check: which task or run is inspected, the async
   lookup through `Gust.DAG.Runner.Health`, and polling while the modal is open.
   The dashboard only renders this component and the `trigger/1` button that
-  targets it.
+  targets it, which lives in the dashboard's actions modal.
 
   The next poll is scheduled only after a check returns, so slow checks never
   overlap. Each poll tick carries a token, and ticks from a closed modal or an
@@ -48,7 +48,7 @@ defmodule GustWeb.HealthCheckComponent do
   def component_id, do: @component_id
 
   @doc """
-  What the header button inspects for the selected item: a single task or a
+  What the health check button inspects for the selected item: a single task or a
   whole run. Mapped groups have no target of their own; a mapped task must be
   selected with "Show" before it can be checked.
   """
@@ -57,7 +57,10 @@ defmodule GustWeb.HealthCheckComponent do
   def target(_item), do: nil
 
   attr :id, :string, required: true
-  attr :rest, :global, default: %{"aria-label" => "Health check"}
+  attr :class, :any, default: nil
+  attr :on_click, JS, default: %JS{}, doc: "commands to run before opening the modal"
+  attr :rest, :global
+  slot :inner_block, required: true
 
   @doc "A button that opens the health check modal."
   def trigger(assigns) do
@@ -67,15 +70,11 @@ defmodule GustWeb.HealthCheckComponent do
     <button
       id={@id}
       type="button"
-      phx-click="open"
-      phx-target={@target}
-      class={[
-        "btn btn-outline btn-xs btn-square border-base-300 text-base-content/60",
-        "hover:border-info hover:bg-transparent hover:text-info"
-      ]}
+      phx-click={JS.push(@on_click, "open", target: @target)}
+      class={@class}
       {@rest}
     >
-      <.icon name="hero-cpu-chip" class="h-4 w-4" />
+      <.icon name="hero-cpu-chip" class="h-4 w-4" /> {render_slot(@inner_block)}
     </button>
     """
   end

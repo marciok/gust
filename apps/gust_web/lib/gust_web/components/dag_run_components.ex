@@ -103,6 +103,29 @@ defmodule GustWeb.DagRunComponents do
     end
   end
 
+  attr :id, :string, default: nil
+  attr :icon, :string, required: true, doc: "a hero icon name, e.g. `hero-chart-bar`"
+  attr :title, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, doc: "shown at the end of the title row, e.g. a badge"
+
+  @doc """
+  The header of a dashboard card: a darker bar with an icon and a title.
+  """
+  def card_header(assigns) do
+    ~H"""
+    <section id={@id} class={["dag-card__header", @class]}>
+      <div class="dag-card__title-row">
+        <h3 class="dag-card__title dag-card__title-with-icon text-base">
+          <.icon name={@icon} class="h-5 w-5 text-sky-600" />
+          <span>{@title}</span>
+        </h3>
+        {render_slot(@inner_block)}
+      </div>
+    </section>
+    """
+  end
+
   attr :id, :string, required: true
   attr :value, :any, required: true
 

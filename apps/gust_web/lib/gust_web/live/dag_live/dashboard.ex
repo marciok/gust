@@ -1,6 +1,6 @@
 defmodule GustWeb.DagLive.Dashboard do
-  alias __MODULE__.{MappedTasks, SelectedItem, TaskActions, UpdateBatcher}
-  alias Gust.DAG.{Loader, TaskStatus}
+  alias __MODULE__.{ActionsModal, Logs, MappedTasks, SelectedItem, TaskActions, UpdateBatcher}
+  alias Gust.DAG.Loader
   alias Gust.DAG.Run.ErrorReporter.ExternalReference
   alias Gust.DAG.Run.Trigger
   alias Gust.Flows
@@ -59,7 +59,6 @@ defmodule GustWeb.DagLive.Dashboard do
   defp mount_success(socket, %Dag{runs: runs} = dag, dag_def, params, page, pinned_run_id) do
     selected_item = SelectedItem.load(params)
     mermaid_task_statuses = run_task_statuses(runs, selected_item)
-    logs = SelectedItem.logs(selected_item)
 
     if connected?(socket), do: subscribe_updates(dag, runs)
 
@@ -76,8 +75,7 @@ defmodule GustWeb.DagLive.Dashboard do
      |> assign(:reload_dag_file, {dag_def.file_path, time()})
      |> assign(:mapped_task_status_options, status_filter_options(Task))
      |> assign(:selected_task_ids, [])
-     |> stream(:logs, logs)
-     |> assign(:empty_logs, logs == [])
+     |> assign_logs(Logs.load(selected_item, "", nil))
      |> assign(:expanded_item_ids, SelectedItem.expanded_ids(selected_item))
      |> UpdateBatcher.init()
      |> stream(:runs, runs |> Enum.reverse())}
@@ -251,9 +249,15 @@ defmodule GustWeb.DagLive.Dashboard do
 
   @impl true
   def handle_event("filter_logs", %{"level" => level}, socket) do
-    logs = SelectedItem.logs(socket.assigns.selected_item, level)
+    {:noreply, assign_logs(socket, Logs.load(socket.assigns.selected_item, level, nil))}
+  end
 
-    {:noreply, socket |> stream(:logs, logs, reset: true) |> assign(:empty_logs, logs == [])}
+  @impl true
+  def handle_event("select_log_page", %{"page" => page}, socket) do
+    page = Pagination.parse_page(page)
+    logs = Logs.load(socket.assigns.selected_item, socket.assigns.log_paging.level, page)
+
+    {:noreply, assign_logs(socket, logs)}
   end
 
   @impl true
@@ -299,11 +303,11 @@ defmodule GustWeb.DagLive.Dashboard do
   def handle_info({:task, :log, %{task_id: task_id, log_id: log_id}}, socket) do
     socket =
       if socket.assigns.item_id == task_id do
-        log = Flows.get_log!(log_id)
+        {paging, action} = Logs.add(socket.assigns.log_paging, Flows.get_log!(log_id))
 
         socket
-        |> stream_insert(:logs, log)
-        |> assign(:empty_logs, false)
+        |> assign(:log_paging, paging)
+        |> apply_log_action(action)
       else
         socket
       end
@@ -444,6 +448,21 @@ defmodule GustWeb.DagLive.Dashboard do
 
   defp format_bytes(bytes), do: "#{Float.round(bytes / 1_000, 1)} KB"
 
+  defp assign_logs(socket, {logs, paging}) do
+    socket
+    |> assign(:log_paging, paging)
+    |> assign(:empty_logs, logs == [])
+    |> stream(:logs, logs, reset: true)
+  end
+
+  defp apply_log_action(socket, :none), do: socket
+
+  defp apply_log_action(socket, {:insert, log}),
+    do: socket |> stream_insert(:logs, log) |> assign(:empty_logs, false)
+
+  defp apply_log_action(socket, {:reset, logs}),
+    do: socket |> stream(:logs, logs, reset: true) |> assign(:empty_logs, false)
+
   defp selected_run_class(run_id, selected_item) do
     if run_id == SelectedItem.run_id(selected_item), do: "selected-run", else: ""
   end
@@ -527,7 +546,7 @@ defmodule GustWeb.DagLive.Dashboard do
     previous = Map.get(socket.assigns, :visible_mapped_tasks, [])
 
     socket
-    |> assign(:mapped_task_count, length(tasks))
+    |> assign(:mapped_task_count, tasks |> MappedTasks.filter(status) |> length())
     |> assign(:mapped_task_paging, paging)
     |> assign(:visible_mapped_tasks, visible)
     |> assign(
@@ -559,11 +578,6 @@ defmodule GustWeb.DagLive.Dashboard do
 
   defp mapped_task_row(task), do: {task.id, task.map_index, task.status, task.updated_at}
 
-  defp mapped_task_paging_summary(%{running: nil, size: size}), do: "#{size} per page"
-
-  defp mapped_task_paging_summary(%{running: running, total: total, size: size}),
-    do: "Running page #{running} of #{total} · #{size} per page"
-
   defp mapped_task_dom_id(task), do: "mapped-task-run-#{task.id}"
 
   defp cancel_selected_tasks(socket, selected_tasks) do
@@ -590,22 +604,6 @@ defmodule GustWeb.DagLive.Dashboard do
     |> clear_task_selection()
     |> stream_mapped_tasks(socket.assigns.selected_item, socket.assigns.mapped_task_status)
   end
-
-  defp cancelable?([%Task{} | _tasks] = tasks, _status, selected_ids),
-    do: MappedTasks.cancelable?(tasks, selected_ids)
-
-  defp cancelable?(%Task{}, status, _selected_ids), do: TaskStatus.cancellable?(status)
-  defp cancelable?(_item, _status, _selected_ids), do: false
-
-  defp restartable?([%Task{} | _tasks] = tasks, _status, selected_ids),
-    do: MappedTasks.restartable?(tasks, selected_ids)
-
-  defp restartable?(_item, status, _selected_ids), do: TaskStatus.restartable?(status)
-
-  defp restartable_group?(tasks), do: MappedTasks.restartable?(tasks)
-
-  defp action_label(action, [_task | _tasks], _item_name), do: "#{action} selected"
-  defp action_label(action, _item, item_name), do: "#{action} `#{item_name}`"
 
   defp assign_item_attrs(socket, selected_item) do
     assign(socket, SelectedItem.attributes(selected_item))

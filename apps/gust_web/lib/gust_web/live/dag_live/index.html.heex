@@ -7,8 +7,17 @@
           for={@filter_form}
           id="dag-filter-form"
           phx-change="filter_dags"
-          class="flex items-center [&_.fieldset]:mb-0"
+          phx-submit="filter_dags"
+          class="flex flex-wrap items-center gap-4 [&_.fieldset]:mb-0"
         >
+          <.input
+            field={@filter_form[:search]}
+            id="dag-search"
+            type="search"
+            placeholder="Search by name"
+            phx-debounce="300"
+            class="input input-sm w-56"
+          />
           <.input
             field={@filter_form[:failed_runs_only]}
             id="recent-failures-only"
@@ -36,10 +45,7 @@
       class="hidden only:block flex items-start gap-3 rounded-lg border border-dashed border-base-content/25  px-4 py-5"
     >
       <p class="text-sm text-base-content/70">
-        {if(@failed_runs_only?,
-          do: "No DAGs have failures among their ten most recent runs.",
-          else: "No DAGs found."
-        )}
+        {empty_message(@search, @failed_runs_only?)}
       </p>
     </div>
     <div
@@ -56,4 +62,18 @@
       />
     </div>
   </div>
+
+  <Pagination.pagination
+    :if={@paging.total > 1}
+    id="dags-pagination"
+    prefix="dags"
+    label="DAGs pagination"
+    class="pt-2"
+    page={@paging.page}
+    total={@paging.total}
+    size={@paging.size}
+    event="select_page"
+  />
+
+  <Pagination.total id="dag-count" count={@dag_count} class="pt-3" />
 </Layouts.app>
