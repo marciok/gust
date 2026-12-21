@@ -277,9 +277,8 @@ defmodule GustWeb.DagLive.Dashboard do
   end
 
   @impl true
-  def handle_event("trigger_run", %{"id" => id}, socket) do
-    dag_id = String.to_integer(id)
-    {:ok, run} = Flows.create_run(%{dag_id: dag_id})
+  def handle_info({:trigger_run, dag_id, params}, socket) do
+    {:ok, run} = Flows.create_run(%{dag_id: dag_id, params: params})
 
     Trigger.dispatch_run(run)
     run = Flows.get_run_with_statuses!(run.id)

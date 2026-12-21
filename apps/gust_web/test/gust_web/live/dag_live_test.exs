@@ -253,11 +253,62 @@ defmodule GustWeb.DagLiveTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      triggered_flash = index_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      assert has_element?(index_live, "#trigger-menu-#{dag.id} #trigger-now-#{dag.id}")
+      assert has_element?(index_live, "#trigger-menu-#{dag.id} #trigger-with-params-#{dag.id}")
+
+      triggered_flash = trigger_run(index_live, dag.id)
 
       last_run = Flows.get_dag_with_runs!(dag_id).runs |> List.last()
 
       assert triggered_flash =~ "Run #{last_run.id} triggered"
+      assert last_run.params == %{}
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+    end
+
+    test "triggers a run with the params given in the modal", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+
+      GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
+
+      refute has_element?(index_live, "#trigger-form-#{dag.id}")
+
+      trigger_run(index_live, dag.id, ~s({"order_id": 42, "dry_run": true}))
+
+      last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
+
+      assert last_run.params == %{"order_id" => 42, "dry_run" => true}
+      refute has_element?(index_live, "#trigger-form-#{dag.id}")
+    end
+
+    test "rejects params that are not a JSON object", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+      runs_before = length(Flows.get_dag_with_runs!(dag.id).runs)
+
+      index_live |> element("#trigger-with-params-#{dag.id}") |> render_click()
+
+      assert index_live
+             |> form("#trigger-form-#{dag.id}", trigger: %{params: "{not json"})
+             |> render_change() =~ "is not valid JSON"
+
+      assert index_live
+             |> form("#trigger-form-#{dag.id}", trigger: %{params: "[1, 2]"})
+             |> render_submit() =~ "must be a JSON object"
+
+      assert has_element?(index_live, "#trigger-form-#{dag.id}")
+      assert length(Flows.get_dag_with_runs!(dag.id).runs) == runs_before
+    end
+
+    test "closing the trigger modal does not trigger a run", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+      runs_before = length(Flows.get_dag_with_runs!(dag.id).runs)
+
+      index_live |> element("#trigger-with-params-#{dag.id}") |> render_click()
+      assert has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+
+      index_live |> element("#trigger-cancel-#{dag.id}") |> render_click()
+
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+      assert length(Flows.get_dag_with_runs!(dag.id).runs) == runs_before
     end
 
     test "triggering a paused dag shows a warning", %{conn: conn, dag: dag} do
@@ -266,7 +317,7 @@ defmodule GustWeb.DagLiveTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      index_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(index_live, dag.id)
 
       last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -278,5 +329,16 @@ defmodule GustWeb.DagLiveTest do
 
       refute has_element?(index_live, "#flash-info")
     end
+  end
+
+  defp trigger_run(view, dag_id) do
+    view |> element("#trigger-now-#{dag_id}") |> render_click()
+    render(view)
+  end
+
+  defp trigger_run(view, dag_id, params) do
+    view |> element("#trigger-with-params-#{dag_id}") |> render_click()
+    view |> form("#trigger-form-#{dag_id}", trigger: %{params: params}) |> render_submit()
+    render(view)
   end
 end

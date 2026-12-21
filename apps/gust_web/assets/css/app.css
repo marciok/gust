@@ -240,6 +240,14 @@
     @apply bg-base-100 text-base-content border border-base-content/20 rounded-xl shadow-sm overflow-hidden;
   }
 
+  .dag-card:has(.dropdown[open]) {
+    @apply overflow-visible;
+  }
+
+  .dag-card__header:first-child {
+    @apply rounded-t-xl;
+  }
+
   .dag-card__alert {
     @apply mb-4;
   }

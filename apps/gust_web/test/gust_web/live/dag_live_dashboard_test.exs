@@ -1399,10 +1399,11 @@ defmodule GustWeb.DagLiveDashboardTest do
         Flows.get_run!(new_run.id)
       end)
 
-      triggered_flash = dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      triggered_flash = trigger_run(dashboard_live, dag.id, ~s({"brand": "ford"}))
       last_run = Flows.get_dag_with_runs!(dag_id).runs |> List.last()
 
       assert triggered_flash =~ "Run #{last_run.id} triggered"
+      assert last_run.params == %{"brand" => "ford"}
 
       assert has_element?(
                dashboard_live,
@@ -1427,9 +1428,7 @@ defmodule GustWeb.DagLiveDashboardTest do
         Flows.get_run!(new_run.id)
       end)
 
-      dashboard_live
-      |> element("#trigger-dag-run-#{dag.id}")
-      |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -1453,7 +1452,7 @@ defmodule GustWeb.DagLiveDashboardTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -1482,7 +1481,7 @@ defmodule GustWeb.DagLiveDashboardTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -2576,5 +2575,16 @@ defmodule GustWeb.DagLiveDashboardTest do
     previous = Application.get_env(:gust_web, :dashboard_refresh_interval)
     Application.put_env(:gust_web, :dashboard_refresh_interval, interval)
     on_exit(fn -> Application.put_env(:gust_web, :dashboard_refresh_interval, previous) end)
+  end
+
+  defp trigger_run(view, dag_id) do
+    view |> element("#trigger-now-#{dag_id}") |> render_click()
+    render(view)
+  end
+
+  defp trigger_run(view, dag_id, params) do
+    view |> element("#trigger-with-params-#{dag_id}") |> render_click()
+    view |> form("#trigger-form-#{dag_id}", trigger: %{params: params}) |> render_submit()
+    render(view)
   end
 end
