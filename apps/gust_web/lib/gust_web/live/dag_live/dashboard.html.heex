@@ -78,7 +78,9 @@
 
                   <div :for={task_name <- @dag_def.task_list} class="flex justify-center mb-2">
                     <.interactive_task_cell
-                      task_data={task_cell_data(task_name, tasks_by_name, @selected_item)}
+                      task_data={
+                        task_cell_data(@dag_def, task_name, tasks_by_name, @selected_item)
+                      }
                       name={task_name}
                       run_id={run_id}
                       navigate={

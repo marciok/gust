@@ -6,19 +6,16 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   alias Gust.Flows.Task
   alias Gust.PubSub
 
+  @active_statuses [:running, :retrying, :waiting]
   @pending_statuses [:created, :enqueued]
-  @done_statuses [:succeeded, :skipped]
-
-  @aggregate_status_precedence [
-    :failed,
-    :upstream_failed,
-    :retrying,
-    :running,
-    :waiting,
+  @done_statuses [:succeeded, :failed, :skipped, :upstream_failed]
+  @settled_status_precedence [
     :enqueued,
     :created,
-    :skipped,
-    :succeeded
+    :failed,
+    :upstream_failed,
+    :succeeded,
+    :skipped
   ]
 
   def load(params) do
@@ -71,28 +68,49 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   def expanded(_item), do: []
 
   @doc """
-  Returns the status shown for an item. A group of mapped task instances
-  shows the most important status among them, following
-  `@aggregate_status_precedence`. A group with both finished and not yet
-  started instances counts as running, so it doesn't switch to `created`
-  between pages of instances.
+  Returns the status shown for an item. A group of mapped task instances is
+  reduced to one status:
+
+    * `:running` while any instance is running, retrying or waiting, or
+      while some have finished and others haven't started, so the group
+      doesn't switch to `:created` between batches of instances.
+    * `:enqueued` or `:created` while none has started.
+    * Once all are done: `:failed` if any failed, else `:upstream_failed` if
+      any did, `:skipped` if all were skipped, and `:succeeded` otherwise.
+
+  Outside of running, the first status of `@settled_status_precedence` found
+  among the instances wins.
   """
   def status(nil), do: nil
   def status(%Task{status: status}), do: status
   def status(%Run{status: status}), do: status
 
   def status([%Task{} | _tail] = tasks) do
-    statuses = tasks |> Enum.map(& &1.status) |> MapSet.new()
+    statuses = MapSet.new(tasks, & &1.status)
 
-    statuses =
-      if in_progress?(statuses), do: MapSet.put(statuses, :running), else: statuses
-
-    Enum.find(@aggregate_status_precedence, &MapSet.member?(statuses, &1))
+    if in_progress?(statuses),
+      do: :running,
+      else: Enum.find(@settled_status_precedence, &MapSet.member?(statuses, &1))
   end
 
   defp in_progress?(statuses) do
-    Enum.any?(@pending_statuses, &MapSet.member?(statuses, &1)) and
-      Enum.any?(@done_statuses, &MapSet.member?(statuses, &1))
+    any_of?(statuses, @active_statuses) or
+      (any_of?(statuses, @pending_statuses) and any_of?(statuses, @done_statuses))
+  end
+
+  defp any_of?(statuses, group), do: Enum.any?(group, &MapSet.member?(statuses, &1))
+
+  @doc """
+  Progress of a group of mapped task instances: how many are done (succeeded,
+  failed, skipped or upstream failed) out of the total. Tasks loaded for the
+  run history stand for `status_count` instances each.
+  """
+  def progress(tasks) do
+    Enum.reduce(tasks, %{done: 0, total: 0}, fn task, acc ->
+      count = task.status_count || 1
+      done = if task.status in @done_statuses, do: count, else: 0
+      %{done: acc.done + done, total: acc.total + count}
+    end)
   end
 
   @doc """

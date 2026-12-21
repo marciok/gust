@@ -686,7 +686,8 @@ defmodule Gust.Flows do
   for runs.
 
   Each run's `tasks` holds one task per distinct name and status in the run,
-  with only `run_id`, `name` and `status` loaded. A run with thousands of
+  with only `run_id`, `name`, `status` and `status_count`, how many instances
+  of the task have that status, loaded. A run with thousands of
   mapped instances loads a handful of rows instead of every instance. Use the
   task or run detail functions when individual tasks are needed.
 
@@ -714,8 +715,9 @@ defmodule Gust.Flows do
 
   @doc """
   Gets a run with its tasks loaded as in `get_dag_with_statuses!/2`:
-  one task per distinct name and status, with only `run_id`, `name` and
-  `status` set.
+  one task per distinct name and status, with only `run_id`, `name`,
+  `status` and `status_count`, the number of task instances with that name
+  and status, set.
 
   Raises `Ecto.NoResultsError` if the Run does not exist.
   """
@@ -724,7 +726,10 @@ defmodule Gust.Flows do
   end
 
   defp task_statuses_query do
-    from t in Task, distinct: true, select: struct(t, [:run_id, :name, :status])
+    from t in Task,
+      group_by: [t.run_id, t.name, t.status],
+      select: struct(t, [:run_id, :name, :status]),
+      select_merge: %{status_count: count(t.id)}
   end
 
   defp apply_run_window(query, name, opts) do

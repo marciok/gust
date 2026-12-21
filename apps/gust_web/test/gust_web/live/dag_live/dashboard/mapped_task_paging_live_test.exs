@@ -74,6 +74,7 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
 
     test "keeps the group status when the failure is on another page",
          %{conn: conn} = context do
+      {:ok, _task} = Flows.update_task_status(context.second, :succeeded)
       {:ok, _task} = Flows.update_task_status(context.third, :failed)
 
       view = open_dashboard(conn, context)
@@ -108,6 +109,7 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
     end
 
     test "reacts to an instance on a page that is not displayed", %{conn: conn} = context do
+      {:ok, _task} = Flows.update_task_status(context.third, :succeeded)
       view = open_dashboard(conn, context)
       view |> element("#mapped-task-page-2") |> render_click()
 
@@ -160,6 +162,7 @@ defmodule GustWeb.DagLive.Dashboard.MappedTaskPagingLiveTest do
     end
 
     test "does not resend visible rows when another page changes", %{conn: conn} = context do
+      {:ok, _task} = Flows.update_task_status(context.second, :succeeded)
       view = open_dashboard(conn, context)
       socket = :sys.get_state(view.pid).socket
       {:ok, _task} = Flows.update_task_status(context.third, :failed)

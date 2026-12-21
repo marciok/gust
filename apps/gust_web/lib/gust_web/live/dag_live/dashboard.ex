@@ -32,15 +32,27 @@ defmodule GustWeb.DagLive.Dashboard do
     end
   end
 
-  defp task_cell_data(task_name, tasks_by_name, selected_item) do
+  defp task_cell_data(dag_def, task_name, tasks_by_name, selected_item) do
     task_instances = Map.get(tasks_by_name, task_name, [])
 
     if task_instances != [] do
+      status = task_group_status(dag_def, task_name, task_instances)
+
       %{
-        status: SelectedItem.status(task_instances),
-        selected: SelectedItem.task_group_selected?(selected_item, task_instances)
+        status: status,
+        selected: SelectedItem.task_group_selected?(selected_item, task_instances),
+        progress:
+          if(status == :running and mapped_task?(dag_def, task_name),
+            do: SelectedItem.progress(task_instances)
+          )
       }
     end
+  end
+
+  defp task_group_status(dag_def, task_name, [%Task{status: status} | _tail] = task_instances) do
+    if mapped_task?(dag_def, task_name),
+      do: SelectedItem.status(task_instances),
+      else: status
   end
 
   defp load_dag(page, name, nil) do
@@ -58,7 +70,7 @@ defmodule GustWeb.DagLive.Dashboard do
 
   defp mount_success(socket, %Dag{runs: runs} = dag, dag_def, params, page, pinned_run_id) do
     selected_item = SelectedItem.load(params)
-    mermaid_task_statuses = run_task_statuses(runs, selected_item)
+    mermaid_task_statuses = run_task_statuses(dag_def, runs, selected_item)
 
     if connected?(socket), do: subscribe_updates(dag, runs)
 
@@ -113,26 +125,31 @@ defmodule GustWeb.DagLive.Dashboard do
     Mermaid.chart(tasks, task_statuses, SelectedItem.task_names(selected_item))
   end
 
-  defp run_task_statuses(_runs, nil), do: nil
+  defp run_task_statuses(_dag_def, _runs, nil), do: nil
 
-  defp run_task_statuses(_runs, %Run{tasks: tasks}) do
-    task_statuses(tasks)
+  defp run_task_statuses(dag_def, _runs, %Run{tasks: tasks}) do
+    task_statuses(dag_def, tasks)
   end
 
-  defp run_task_statuses(runs, selected_item) do
+  defp run_task_statuses(dag_def, runs, selected_item) do
     case Enum.find(runs, &(&1.id == SelectedItem.run_id(selected_item))) do
-      %Run{tasks: tasks} -> task_statuses(tasks)
-      nil -> selected_task_statuses(selected_item)
+      %Run{tasks: tasks} -> task_statuses(dag_def, tasks)
+      nil -> selected_task_statuses(dag_def, selected_item)
     end
   end
 
-  defp selected_task_statuses(%Task{name: name, status: status}), do: %{name => status}
-  defp selected_task_statuses(tasks) when is_list(tasks), do: task_statuses(tasks)
+  defp selected_task_statuses(_dag_def, %Task{name: name, status: status}),
+    do: %{name => status}
 
-  defp task_statuses(tasks) do
+  defp selected_task_statuses(dag_def, tasks) when is_list(tasks),
+    do: task_statuses(dag_def, tasks)
+
+  defp task_statuses(dag_def, tasks) do
     tasks
     |> Enum.group_by(& &1.name)
-    |> Map.new(fn {name, task_instances} -> {name, SelectedItem.status(task_instances)} end)
+    |> Map.new(fn {name, task_instances} ->
+      {name, task_group_status(dag_def, name, task_instances)}
+    end)
   end
 
   defp read_code({file_path, _reload_time}), do: File.read!(file_path)
@@ -412,7 +429,7 @@ defmodule GustWeb.DagLive.Dashboard do
 
     socket =
       if SelectedItem.run_id(socket.assigns.selected_item) == run.id do
-        assign(socket, :mermaid_task_statuses, task_statuses(run.tasks))
+        assign(socket, :mermaid_task_statuses, task_statuses(socket.assigns.dag_def, run.tasks))
       else
         socket
       end

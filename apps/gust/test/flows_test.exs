@@ -190,11 +190,13 @@ defmodule FlowsTest do
       loaded_run = Enum.find(loaded_dag.runs, &(&1.id == run_2.id))
       run_id = run_2.id
 
-      assert loaded_run.tasks |> Enum.map(&{&1.run_id, &1.name, &1.status}) |> Enum.sort() ==
+      assert loaded_run.tasks
+             |> Enum.map(&{&1.run_id, &1.name, &1.status, &1.status_count})
+             |> Enum.sort() ==
                [
-                 {run_id, "my_task", :running},
-                 {run_id, "my_task", :succeeded},
-                 {run_id, "other_task", :created}
+                 {run_id, "my_task", :running, 1},
+                 {run_id, "my_task", :succeeded, 2},
+                 {run_id, "other_task", :created, 1}
                ]
 
       assert Enum.all?(loaded_run.tasks, &(is_nil(&1.id) and &1.result == %{}))
@@ -211,8 +213,15 @@ defmodule FlowsTest do
       loaded_run = Flows.get_run_with_statuses!(run.id)
       run_id = run.id
 
-      assert [%Gust.Flows.Task{run_id: ^run_id, name: "mapped", status: :succeeded, id: nil}] =
-               loaded_run.tasks
+      assert [
+               %Gust.Flows.Task{
+                 run_id: ^run_id,
+                 name: "mapped",
+                 status: :succeeded,
+                 status_count: 3,
+                 id: nil
+               }
+             ] = loaded_run.tasks
 
       assert_raise Ecto.NoResultsError, fn -> Flows.get_run_with_statuses!(-1) end
     end

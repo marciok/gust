@@ -689,6 +689,23 @@
   }
 }
 
+/* Running mapped tasks fill bottom-up with the succeeded color, over the
+   stripes, as instances finish. A band of stripes always stays visible at the
+   top, so a nearly finished group still reads as running. */
+.task-grid-cell--progress::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: min(var(--progress, 0%), calc(100% - 4px));
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--color-emerald-700);
+  box-shadow: 0 -1px 0 var(--color-emerald-900);
+  transition: height 0.3s ease;
+}
+
 @keyframes task-running-stripes {
   to {
     transform: translateX(2.125rem);
