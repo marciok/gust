@@ -866,13 +866,14 @@ defmodule Gust.Flows do
   `rules` would delete (see `count_prunable_runs/2`) and returns their ids.
   Tasks and logs are removed by the `ON DELETE CASCADE` foreign keys.
 
-  The status filter is part of the `DELETE`, so a run restarted after the batch
-  was selected is not deleted.
+  The `DELETE` applies the same status and limit filters as the batch. When a
+  run in the batch is updated concurrently, Postgres re-checks those filters on
+  its new version before deleting it, so a run restarted after the batch was
+  selected is not deleted, nor is one that finished again since and no longer
+  breaks the age limit.
   """
   @spec delete_prunable_runs(integer(), prune_rules(), pos_integer()) :: [integer()]
   def delete_prunable_runs(dag_id, rules, batch_size) do
-    statuses = prunable_statuses(rules)
-
     batch_ids =
       dag_id
       |> prunable_runs_query(rules)
@@ -881,8 +882,9 @@ defmodule Gust.Flows do
       |> select([r], r.id)
 
     {_count, ids} =
-      Run
-      |> where([r], r.id in subquery(batch_ids) and r.status in ^statuses)
+      dag_id
+      |> prunable_runs_query(rules)
+      |> where([r], r.id in subquery(batch_ids))
       |> select([r], r.id)
       |> Repo.delete_all()
 
