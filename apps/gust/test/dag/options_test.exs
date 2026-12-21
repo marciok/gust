@@ -3,6 +3,7 @@ defmodule DAG.OptionsTest do
   import Gust.ApplicationEnvHelpers
   alias Gust.DAG.Definition
   alias Gust.DAG.Options
+  alias Gust.Run.Retention
 
   describe "validate/1" do
     test "accepts the known options" do
@@ -78,9 +79,36 @@ defmodule DAG.OptionsTest do
                Options.validate(runs: [retention: :keep_forever])
     end
 
-    test "requires max_count in retention" do
-      assert {:error, "runs retention requires max_count"} ==
+    test "requires max_count or max_age in retention" do
+      assert {:error, "runs retention requires max_count or max_age"} ==
                Options.validate(runs: [retention: []])
+
+      assert {:error, "runs retention requires max_count or max_age"} ==
+               Options.validate(runs: [retention: [status: :failed]])
+    end
+
+    test "accepts max_age, status and both limits together" do
+      for retention <- [
+            [max_age: "20.days"],
+            [max_age: "12.hours", status: :succeeded],
+            [max_count: 10, max_age: "2.weeks", status: [:succeeded, :failed]]
+          ] do
+        assert {:ok, _options} = Options.validate(runs: [retention: retention])
+      end
+    end
+
+    test "rejects a max_age that isn't <n>.<unit>" do
+      for max_age <- ["P20D", "0.days", "-1.days", "20.months", "20 days", "1.5.days", 20, nil] do
+        assert {:error, "runs retention max_age must be <n>.<unit>" <> _rest} =
+                 Options.validate(runs: [retention: [max_age: max_age]])
+      end
+    end
+
+    test "rejects an unknown or empty status" do
+      for status <- [:running, [:succeeded, :running], [], "succeeded"] do
+        assert {:error, "runs retention status must be one of [:succeeded, :failed]" <> _rest} =
+                 Options.validate(runs: [retention: [max_count: 1, status: status]])
+      end
     end
 
     test "rejects a non-integer max_count" do
@@ -132,6 +160,31 @@ defmodule DAG.OptionsTest do
     test "rejects unknown runs keys" do
       assert {:error, "unknown key \"max_active\" in runs"} ==
                Options.from_json(%{"runs" => %{"max_active" => 1}})
+    end
+
+    test "converts retention max_age and statuses" do
+      json = %{
+        "runs" => %{
+          "retention" => %{"max_age" => "20.days", "status" => ["succeeded", "failed"]}
+        }
+      }
+
+      assert {:ok, [runs: [retention: retention]]} = Options.from_json(json)
+      assert Enum.sort(retention) == [max_age: "20.days", status: [:succeeded, :failed]]
+
+      assert {:ok, [runs: [retention: retention]]} =
+               Options.from_json(%{
+                 "runs" => %{"retention" => %{"max_count" => 5, "status" => "failed"}}
+               })
+
+      assert retention[:status] == :failed
+    end
+
+    test "rejects an unknown retention status from JSON without creating atoms" do
+      assert {:error, "runs retention status must be one of [:succeeded, :failed]" <> _rest} =
+               Options.from_json(%{
+                 "runs" => %{"retention" => %{"max_count" => 5, "status" => "nope_status"}}
+               })
     end
 
     test "validates the converted options" do
@@ -217,21 +270,25 @@ defmodule DAG.OptionsTest do
       assert [
                schedule: "@daily",
                on_finished_callback: :done,
-               retention_max_count: 3,
+               retention: %Retention{max_count: 3, statuses: [:succeeded, :failed]},
                concurrency: :parallel
              ] == Options.defined(dag_def)
     end
   end
 
-  describe "max_count/1" do
-    test "returns the retention max_count" do
-      dag_def = %Definition{options: [runs: [retention: [max_count: 10]]]}
-      assert 10 == Options.max_count(dag_def)
+  describe "retention/1" do
+    test "returns the retention rules" do
+      dag_def = %Definition{
+        options: [runs: [retention: [max_count: 10, max_age: "20.days", status: :succeeded]]]
+      }
+
+      assert %Retention{max_count: 10, max_age: "20.days", statuses: [:succeeded]} ==
+               Options.retention(dag_def)
     end
 
     test "returns nil without retention" do
-      assert nil == Options.max_count(%Definition{options: [schedule: "* * * * *"]})
-      assert nil == Options.max_count(%Definition{options: [runs: []]})
+      assert nil == Options.retention(%Definition{options: [schedule: "* * * * *"]})
+      assert nil == Options.retention(%Definition{options: [runs: []]})
     end
   end
 end

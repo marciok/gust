@@ -834,54 +834,102 @@ defmodule Gust.Flows do
     |> Repo.all()
   end
 
-  @doc """
-  Counts the finished runs of a DAG that a retention of `max_count` would delete.
+  @typedoc """
+  The rules of a run prune:
 
-  Finished runs are `:succeeded` or `:failed`; the `max_count` most recent ones,
-  by `id`, are kept. Unfinished runs are never counted.
+    * `:statuses` - the finished statuses that may be deleted. Runs with other
+      statuses are never deleted and don't count toward `:max_count`.
+    * `:max_count` - keeps the `max_count` most recent runs, by `id`, among
+      those with `:statuses`. `nil` sets no count limit.
+    * `:finished_before` - deletes runs whose `updated_at`, when they finished,
+      is before it. `nil` sets no age limit.
+
+  A run is deleted when it breaks either limit.
   """
-  def count_prunable_runs(dag_id, max_count) do
-    dag_id |> prunable_runs_query(max_count) |> Repo.aggregate(:count)
+  @type prune_rules :: %{
+          statuses: [:succeeded | :failed, ...],
+          max_count: pos_integer() | nil,
+          finished_before: DateTime.t() | nil
+        }
+
+  @doc """
+  Counts the runs of a DAG that a prune with `rules` would delete. See
+  `t:prune_rules/0`.
+  """
+  @spec count_prunable_runs(integer(), prune_rules()) :: non_neg_integer()
+  def count_prunable_runs(dag_id, rules) do
+    dag_id |> prunable_runs_query(rules) |> Repo.aggregate(:count)
   end
 
   @doc """
-  Deletes up to `batch_size` of the oldest prunable runs of a DAG (see
-  `count_prunable_runs/2`) and returns their ids. Tasks and logs are removed by
-  the `ON DELETE CASCADE` foreign keys.
+  Deletes up to `batch_size` of the oldest runs of a DAG that a prune with
+  `rules` would delete (see `count_prunable_runs/2`) and returns their ids.
+  Tasks and logs are removed by the `ON DELETE CASCADE` foreign keys.
 
-  The status filter is part of the `DELETE`, so a run restarted after the batch
-  was selected is not deleted.
+  The `DELETE` applies the same status and limit filters as the batch. When a
+  run in the batch is updated concurrently, Postgres re-checks those filters on
+  its new version before deleting it, so a run restarted after the batch was
+  selected is not deleted, nor is one that finished again since and no longer
+  breaks the age limit.
   """
-  def delete_prunable_runs(dag_id, max_count, batch_size) do
+  @spec delete_prunable_runs(integer(), prune_rules(), pos_integer()) :: [integer()]
+  def delete_prunable_runs(dag_id, rules, batch_size) do
     batch_ids =
       dag_id
-      |> prunable_runs_query(max_count)
+      |> prunable_runs_query(rules)
       |> order_by([r], asc: r.id)
       |> limit(^batch_size)
       |> select([r], r.id)
 
     {_count, ids} =
-      Run
-      |> where([r], r.id in subquery(batch_ids) and r.status in ^@finished_run_statuses)
+      dag_id
+      |> prunable_runs_query(rules)
+      |> where([r], r.id in subquery(batch_ids))
       |> select([r], r.id)
       |> Repo.delete_all()
 
     Enum.sort(ids)
   end
 
-  defp prunable_runs_query(dag_id, max_count) do
+  defp prunable_runs_query(dag_id, rules) do
+    statuses = prunable_statuses(rules)
+
+    limits =
+      [
+        max_count_limit(dag_id, statuses, rules[:max_count]),
+        age_limit(rules[:finished_before])
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.reduce(dynamic(false), &dynamic(^&2 or ^&1))
+
+    Run
+    |> where([r], r.dag_id == ^dag_id and r.status in ^statuses)
+    |> where(^limits)
+  end
+
+  defp prunable_statuses(rules) do
+    Enum.filter(
+      Map.get(rules, :statuses, @finished_run_statuses),
+      &(&1 in @finished_run_statuses)
+    )
+  end
+
+  defp max_count_limit(_dag_id, _statuses, nil), do: nil
+
+  defp max_count_limit(dag_id, statuses, max_count) do
     oldest_kept_id =
       Run
-      |> where([r], r.dag_id == ^dag_id and r.status in ^@finished_run_statuses)
+      |> where([r], r.dag_id == ^dag_id and r.status in ^statuses)
       |> order_by([r], desc: r.id)
       |> offset(^(max_count - 1))
       |> limit(1)
       |> select([r], r.id)
 
-    Run
-    |> where([r], r.dag_id == ^dag_id and r.status in ^@finished_run_statuses)
-    |> where([r], r.id < subquery(oldest_kept_id))
+    dynamic([r], r.id < subquery(oldest_kept_id))
   end
+
+  defp age_limit(nil), do: nil
+  defp age_limit(finished_before), do: dynamic([r], r.updated_at < ^finished_before)
 
   defp maybe_filter_run_status(query, nil), do: query
 

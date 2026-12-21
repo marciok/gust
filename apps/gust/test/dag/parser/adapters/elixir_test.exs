@@ -249,7 +249,7 @@ defmodule DAG.Parser.Adapters.ElixirTest do
       file =
         write_dag!(dags_folder, """
           defmodule MyUnknownRetentionDag do
-            use Gust.DSL, runs: [retention: [max_age: 30]]
+            use Gust.DSL, runs: [retention: [max_days: 30]]
           end
         """)
 
@@ -258,7 +258,7 @@ defmodule DAG.Parser.Adapters.ElixirTest do
       assert %CompileError{description: "invalid DAG options: " <> message} = dag_def.error
 
       assert message ==
-               "unknown keys [:max_age] in runs retention [max_age: 30], the allowed keys are: [:max_count]"
+               "unknown keys [:max_days] in runs retention [max_days: 30], the allowed keys are: [:max_count, :max_age, :status]"
     end
 
     test "file has an invalid runs retention max_count", %{tmp_dir: dags_folder} do

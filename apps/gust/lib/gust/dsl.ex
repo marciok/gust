@@ -63,11 +63,14 @@ defmodule Gust.DSL do
     * `schedule` - A valid cron expression string.
     * `on_finished_callback` - The name of the function to be called.
     * `runs` - Run-level settings:
-      * `retention: [max_count: n]` keeps the `n` most recent finished
-        (`:succeeded` or `:failed`) runs and deletes older ones with their
-        tasks and logs. Unfinished runs are never deleted. Pruning only happens
-        when `config :gust, :run_pruner, schedule: "..."` is set. See
-        `Gust.Run.Pruner`.
+      * `retention: [max_count: n, max_age: "20.days", status: :succeeded]`
+        deletes finished runs, with their tasks and logs, beyond the `n` most
+        recent or that finished longer ago than `max_age` (`"<n>.<unit>"`,
+        with minutes, hours, days or weeks). `status` limits retention to `:succeeded` or `:failed` runs
+        (default both); set `max_count`, `max_age` or both. Unfinished runs are
+        never deleted. Pruning only happens when
+        `config :gust, :run_pruner, schedule: "..."` is set. See
+        `Gust.Run.Retention` and `Gust.Run.Pruner`.
       * `concurrency: :sequential` runs the DAG's runs one at a time, oldest
         first: a queued run starts only after the active one (`:starting`,
         `:running` or `:waiting`) succeeds or fails. Every trigger (cron,

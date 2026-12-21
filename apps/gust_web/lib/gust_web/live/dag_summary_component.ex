@@ -16,18 +16,19 @@ defmodule GustWeb.DagSummaryComponent do
   alias Gust.DAG.Run.Trigger
   alias Gust.DAG.Schedule
   alias Gust.Flows
+  alias Gust.Run.Retention
 
   @option_labels %{
     schedule: "Schedule",
     on_finished_callback: "On finished callback",
-    retention_max_count: "Retention",
+    retention: "Retention",
     concurrency: "Concurrency"
   }
 
   @option_ids %{
     schedule: "schedule",
     on_finished_callback: "callback",
-    retention_max_count: "retention",
+    retention: "retention",
     concurrency: "concurrency"
   }
 
@@ -135,8 +136,8 @@ defmodule GustWeb.DagSummaryComponent do
     %{value: description || schedule, hint: hint}
   end
 
-  defp format_option(:retention_max_count, max_count),
-    do: %{value: "max_count: #{max_count}", hint: ""}
+  defp format_option(:retention, retention),
+    do: %{value: Retention.describe(retention), hint: ""}
 
   defp format_option(_key, value), do: %{value: to_string(value), hint: ""}
 

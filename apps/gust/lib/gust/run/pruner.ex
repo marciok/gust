@@ -4,10 +4,15 @@ defmodule Gust.Run.Pruner do
   @moduledoc """
   Deletes old finished runs of DAGs that set a run retention.
 
-  A DAG opts in with `runs: [retention: [max_count: n]]`: its `n` most recent
-  finished (`:succeeded` or `:failed`) runs are kept and older ones are
-  deleted, together with their tasks and logs. Unfinished runs are never
-  deleted and don't count toward `n`. DAGs without a retention keep all runs.
+  A DAG opts in with `runs: [retention: [...]]` (see `Gust.Run.Retention`):
+
+      runs: [retention: [max_count: 1_000, max_age: "20.days", status: :succeeded]]
+
+  Runs beyond the `max_count` most recent, or that finished longer ago than
+  `max_age`, are deleted together with their tasks and logs. `status` limits
+  retention to `:succeeded` or `:failed` runs; it defaults to both. Unfinished
+  runs are never deleted and don't count toward `max_count`. DAGs without a
+  retention keep all runs.
 
   Pruning runs on a schedule only when the app configures one:
 
@@ -39,6 +44,7 @@ defmodule Gust.Run.Pruner do
   alias Gust.DAG.Options
   alias Gust.Flows
   alias Gust.PubSub
+  alias Gust.Run.Retention
 
   @doc """
   Returns the configured `schedule`, parsed.
@@ -93,54 +99,62 @@ defmodule Gust.Run.Pruner do
   """
   @spec prune_all() :: %{String.t() => non_neg_integer()}
   def prune_all do
-    Map.new(retained_dags(), fn dag -> {dag.name, prune(dag.dag_id, dag.max_count)} end)
+    Map.new(retained_dags(), fn dag -> {dag.name, prune(dag.dag_id, dag.retention)} end)
   end
 
   @doc """
   Lists the loaded DAGs that set a retention, sorted by name.
   """
-  @spec retained_dags() :: [%{dag_id: integer(), name: String.t(), max_count: pos_integer()}]
+  @spec retained_dags() :: [%{dag_id: integer(), name: String.t(), retention: Retention.t()}]
   def retained_dags do
     for {dag_id, {:ok, dag_def}} <- Loader.get_definitions(),
-        max_count = Options.max_count(dag_def),
-        max_count != nil do
-      %{dag_id: dag_id, name: dag_def.name, max_count: max_count}
+        retention = Options.retention(dag_def),
+        retention != nil do
+      %{dag_id: dag_id, name: dag_def.name, retention: retention}
     end
     |> Enum.sort_by(& &1.name)
   end
 
   @doc """
-  Deletes the finished runs of a DAG beyond the `max_count` most recent ones
-  and returns how many were deleted.
+  Deletes the finished runs of a DAG that break its `retention` rules and
+  returns how many were deleted. A `max_age` is measured back from now.
 
   ## Options
 
     * `:dry_run` - when `true`, deletes nothing and returns how many runs
       would be deleted. Defaults to `false`.
   """
-  @spec prune(integer(), pos_integer(), keyword()) :: non_neg_integer()
-  def prune(dag_id, max_count, opts \\ []) do
+  @spec prune(integer(), Retention.t(), keyword()) :: non_neg_integer()
+  def prune(dag_id, %Retention{} = retention, opts \\ []) do
+    rules = %{
+      statuses: retention.statuses,
+      max_count: retention.max_count,
+      finished_before: Retention.cutoff(retention, DateTime.utc_now())
+    }
+
     if Keyword.get(opts, :dry_run, false) do
-      Flows.count_prunable_runs(dag_id, max_count)
+      Flows.count_prunable_runs(dag_id, rules)
     else
-      deleted = delete_batches(dag_id, max_count, deletion_batch_size(), 0)
+      deleted = delete_batches(dag_id, rules, deletion_batch_size(), 0)
 
       if deleted > 0 do
-        Logger.info("Pruned #{deleted} runs of DAG #{dag_id}, keeping the last #{max_count}")
+        Logger.info(
+          "Pruned #{deleted} runs of DAG #{dag_id} (retention: #{Retention.describe(retention)})"
+        )
       end
 
       deleted
     end
   end
 
-  defp delete_batches(dag_id, max_count, batch_size, total) do
-    case Flows.delete_prunable_runs(dag_id, max_count, batch_size) do
+  defp delete_batches(dag_id, rules, batch_size, total) do
+    case Flows.delete_prunable_runs(dag_id, rules, batch_size) do
       [] ->
         total
 
       run_ids ->
         PubSub.broadcast_runs_pruned(dag_id, run_ids)
-        delete_batches(dag_id, max_count, batch_size, total + length(run_ids))
+        delete_batches(dag_id, rules, batch_size, total + length(run_ids))
     end
   end
 end

@@ -162,6 +162,20 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
       end
     end
 
+    test "shows the retention age and statuses", %{conn: conn, dag: dag, dag_def: dag_def} do
+      options = [runs: [retention: [max_age: "20.days", status: :succeeded]]]
+
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: options}
+        })
+
+      assert dag_summary |> element("#dag-retention-#{dag.id}") |> render() =~
+               "max_age: 20.days, status: succeeded"
+    end
+
     test "describes the schedule with its expression and next run", %{
       conn: conn,
       dag: dag,

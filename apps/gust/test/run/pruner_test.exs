@@ -1,17 +1,26 @@
 defmodule Gust.Run.PrunerTest do
   use Gust.DataCase, async: false
   import Gust.FlowsFixtures
+  import ExUnit.CaptureLog
   import Mox
 
   alias Gust.DAG.Definition
   alias Gust.Flows
   alias Gust.Flows.{Log, Run, Task}
   alias Gust.Run.Pruner
+  alias Gust.Run.Retention
 
   setup :verify_on_exit!
 
   defp runs!(dag, statuses) do
     Enum.map(statuses, &run_fixture(%{dag_id: dag.id, status: &1}))
+  end
+
+  defp keep(max_count), do: Retention.new(max_count: max_count)
+
+  defp finished_ago!(run, seconds) do
+    updated_at = DateTime.utc_now() |> DateTime.add(-seconds) |> DateTime.truncate(:second)
+    Run |> where([r], r.id == ^run.id) |> Repo.update_all(set: [updated_at: updated_at])
   end
 
   defp run_ids(dag) do
@@ -24,7 +33,7 @@ defmodule Gust.Run.PrunerTest do
       runs = runs!(dag, List.duplicate(:succeeded, 3) ++ List.duplicate(:failed, 3))
       kept = runs |> Enum.take(-4) |> Enum.map(& &1.id)
 
-      assert 2 == Pruner.prune(dag.id, 4)
+      assert 2 == Pruner.prune(dag.id, keep(4))
       assert kept == run_ids(dag)
     end
 
@@ -34,7 +43,7 @@ defmodule Gust.Run.PrunerTest do
 
       [old_finished | _] = runs = runs!(dag, [:succeeded | unfinished] ++ [:succeeded, :failed])
 
-      assert 1 == Pruner.prune(dag.id, 2)
+      assert 1 == Pruner.prune(dag.id, keep(2))
       assert Enum.map(runs, & &1.id) -- [old_finished.id] == run_ids(dag)
     end
 
@@ -42,7 +51,7 @@ defmodule Gust.Run.PrunerTest do
       dag = dag_fixture()
       runs!(dag, [:succeeded, :failed])
 
-      assert 0 == Pruner.prune(dag.id, 2)
+      assert 0 == Pruner.prune(dag.id, keep(2))
       assert 2 == length(run_ids(dag))
     end
 
@@ -52,7 +61,7 @@ defmodule Gust.Run.PrunerTest do
       runs!(dag, [:succeeded, :succeeded])
       runs!(other_dag, [:succeeded, :succeeded])
 
-      assert 1 == Pruner.prune(dag.id, 1)
+      assert 1 == Pruner.prune(dag.id, keep(1))
       assert 2 == length(run_ids(other_dag))
     end
 
@@ -62,7 +71,7 @@ defmodule Gust.Run.PrunerTest do
       task = task_fixture(%{run_id: old_run.id, name: "my_task"})
       log_fixture(%{task_id: task.id, content: "hello", level: "info", attempt: 1})
 
-      assert 1 == Pruner.prune(dag.id, 1)
+      assert 1 == Pruner.prune(dag.id, keep(1))
       assert nil == Repo.get(Task, task.id)
       assert [] == Repo.all(from l in Log, where: l.task_id == ^task.id)
     end
@@ -81,7 +90,7 @@ defmodule Gust.Run.PrunerTest do
       dag_id = dag.id
       replace_env(:run_pruner, deletion_batch_size: 3)
 
-      assert 4 == Pruner.prune(dag.id, 1)
+      assert 4 == Pruner.prune(dag.id, keep(1))
 
       assert_receive {:dag, :runs_pruned, %{dag_id: ^dag_id, run_ids: ^first_batch}}
       assert_receive {:dag, :runs_pruned, %{dag_id: ^dag_id, run_ids: ^second_batch}}
@@ -93,9 +102,84 @@ defmodule Gust.Run.PrunerTest do
       runs!(dag, [:succeeded, :failed, :running, :succeeded])
       Gust.PubSub.subscribe_runs_for_dag(dag.id)
 
-      assert 2 == Pruner.prune(dag.id, 1, dry_run: true)
+      assert 2 == Pruner.prune(dag.id, keep(1), dry_run: true)
       assert 4 == length(run_ids(dag))
       refute_receive {:dag, :runs_pruned, _payload}, 50
+    end
+  end
+
+  describe "prune/3 with max_age and status" do
+    test "deletes runs that finished longer ago than max_age" do
+      dag = dag_fixture()
+      [old, recent] = runs!(dag, [:succeeded, :failed])
+      finished_ago!(old, 3 * 86_400)
+      finished_ago!(recent, 3_600)
+
+      assert 1 == Pruner.prune(dag.id, Retention.new(max_age: "2.days"))
+      assert [recent.id] == run_ids(dag)
+    end
+
+    test "never deletes unfinished runs, however old" do
+      dag = dag_fixture()
+      [running] = runs!(dag, [:running])
+      finished_ago!(running, 30 * 86_400)
+
+      assert 0 == Pruner.prune(dag.id, Retention.new(max_age: "1.day"))
+      assert [running.id] == run_ids(dag)
+    end
+
+    test "deletes runs that break either max_count or max_age" do
+      dag = dag_fixture()
+      [beyond_count, too_old, kept] = runs!(dag, [:succeeded, :succeeded, :succeeded])
+      finished_ago!(too_old, 10 * 86_400)
+      finished_ago!(kept, 3_600)
+
+      assert 2 == Pruner.prune(dag.id, Retention.new(max_count: 2, max_age: "1.day"))
+      assert [kept.id] == run_ids(dag)
+      refute beyond_count.id in run_ids(dag)
+    end
+
+    test "status limits pruning and counting to the given statuses" do
+      dag = dag_fixture()
+      runs = runs!(dag, [:failed, :succeeded, :failed, :succeeded, :succeeded])
+      [failed_1, _old_succeeded, failed_2, _succeeded, newest] = runs
+
+      assert 2 == Pruner.prune(dag.id, Retention.new(max_count: 1, status: :succeeded))
+      assert [failed_1.id, failed_2.id, newest.id] == run_ids(dag)
+    end
+
+    test "status applies to max_age too" do
+      dag = dag_fixture()
+      [failed, succeeded] = runs!(dag, [:failed, :succeeded])
+      finished_ago!(failed, 10 * 86_400)
+      finished_ago!(succeeded, 10 * 86_400)
+
+      assert 1 == Pruner.prune(dag.id, Retention.new(max_age: "1.day", status: [:failed]))
+      assert [succeeded.id] == run_ids(dag)
+    end
+
+    test "logs how many runs were deleted and the retention rules" do
+      dag = dag_fixture()
+      runs!(dag, [:succeeded, :succeeded])
+      previous_log_level = Logger.level()
+      Logger.configure(level: :info)
+      on_exit(fn -> Logger.configure(level: previous_log_level) end)
+
+      log =
+        capture_log(fn ->
+          assert 1 == Pruner.prune(dag.id, Retention.new(max_count: 1, max_age: "20.days"))
+        end)
+
+      assert log =~ "Pruned 1 runs of DAG #{dag.id} (retention: max_count: 1, max_age: 20.days)"
+    end
+
+    test "dry_run counts runs that break max_age without deleting" do
+      dag = dag_fixture()
+      [old, _recent] = runs!(dag, [:succeeded, :succeeded])
+      finished_ago!(old, 2 * 3_600)
+
+      assert 1 == Pruner.prune(dag.id, Retention.new(max_age: "1.hour"), dry_run: true)
+      assert 2 == length(run_ids(dag))
     end
   end
 
@@ -123,7 +207,8 @@ defmodule Gust.Run.PrunerTest do
   describe "Flows.delete_prunable_runs/3" do
     test "returns no ids when nothing is prunable" do
       dag = dag_fixture()
-      assert [] == Flows.delete_prunable_runs(dag.id, 1, 10)
+      rules = %{statuses: [:succeeded, :failed], max_count: 1, finished_before: nil}
+      assert [] == Flows.delete_prunable_runs(dag.id, rules, 10)
     end
   end
 

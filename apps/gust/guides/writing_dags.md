@@ -75,8 +75,10 @@ end
   tasks and the Web UI can read it back through `Gust.Flows`.
 - **`on_finished_callback`** — a function on the DAG module invoked once the
   run finishes, with its final status.
-- **`runs: [retention: [max_count: n]]`** — keeps the last `n` finished runs
-  of the DAG and deletes older ones. Needs the `:run_pruner` schedule; see
+- **`runs: [retention: [max_count: n, max_age: "20.days", status: :succeeded]]`**
+  — keeps at most the last `n` finished runs of the DAG, and only those that
+  finished within `max_age`; older ones are deleted. `status` limits it to
+  succeeded or failed runs. Needs the `:run_pruner` schedule; see
   [Run Retention](configuration.md#run-retention).
 - **`runs: [concurrency: :sequential]`** — runs the DAG's runs one at a time,
   oldest first, so they never overlap. A queued run starts once the active one
