@@ -280,6 +280,19 @@ defmodule GustWeb.DagLiveTest do
       refute has_element?(index_live, "#trigger-form-#{dag.id}")
     end
 
+    test "empty params in the modal trigger a run without params", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+
+      GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
+
+      trigger_run(index_live, dag.id, "  \n ")
+
+      last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
+
+      assert last_run.params == %{}
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+    end
+
     test "rejects params that are not a JSON object", %{conn: conn, dag: dag} do
       {:ok, index_live, _html} = live(conn, ~g"/dags")
       runs_before = length(Flows.get_dag_with_runs!(dag.id).runs)
