@@ -72,7 +72,7 @@
         <div class="mt-4">
           <div class="system-label">DAGs with retention</div>
           <p :if={@system.pruning.dags == []} id="pruning-dags-empty" class="system-empty mt-1">
-            No DAG sets <code>runs: [retention: [max_count: n]]</code>.
+            No DAG sets <code>runs: [retention: [...]]</code>.
           </p>
           <ul :if={@system.pruning.dags != []} id="pruning-dags" class="system-node-list mt-1">
             <li
@@ -82,7 +82,7 @@
             >
               <.link navigate={~g"/dags/#{dag.name}/dashboard"}>{dag.name}</.link>
               <span class="text-base-content/70">
-                max_count: {dag.max_count}
+                {Retention.describe(dag.retention)}
               </span>
             </li>
           </ul>

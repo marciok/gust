@@ -144,8 +144,42 @@ defmodule Gust.CLITest do
       dag_id: dag_id
     } do
       for args <- [[dag_name], ["--max-count", "1"], [dag_name, "--max-count", "0"]] do
-        assert %{"status" => "error", "error" => "usage: prune_runs" <> _rest} =
+        assert %{"status" => "error", "error" => error} =
                  CLI.exec(["prune_runs" | args]) |> Jason.decode!()
+
+        assert error =~ "usage: prune_runs"
+      end
+
+      assert 4 == Flows.count_runs_on_dag(dag_id)
+    end
+
+    test "--max-age deletes runs that finished longer ago", %{dag_name: dag_name, dag_id: dag_id} do
+      old = DateTime.utc_now() |> DateTime.add(-3, :day) |> DateTime.truncate(:second)
+
+      Gust.Flows.Run
+      |> where([r], r.dag_id == ^dag_id and r.status == :failed)
+      |> Repo.update_all(set: [updated_at: old])
+
+      assert %{"status" => "ok", "max_age" => "2.days", "pruned" => 1} =
+               CLI.exec(["prune_runs", dag_name, "--max-age", "2.days"]) |> Jason.decode!()
+
+      assert 0 == Flows.count_runs_on_dag(dag_id, :failed)
+      assert 3 == Flows.count_runs_on_dag(dag_id)
+    end
+
+    test "--status limits the prune to those statuses", %{dag_name: dag_name, dag_id: dag_id} do
+      assert %{"status" => "ok", "statuses" => ["succeeded"], "pruned" => 1} =
+               CLI.exec(["prune_runs", dag_name, "--max-count", "1", "--status", "succeeded"])
+               |> Jason.decode!()
+
+      assert 1 == Flows.count_runs_on_dag(dag_id, :succeeded)
+      assert 1 == Flows.count_runs_on_dag(dag_id, :failed)
+    end
+
+    test "returns the retention error for invalid rules", %{dag_name: dag_name, dag_id: dag_id} do
+      for args <- [["--max-age", "P20D"], ["--max-count", "1", "--status", "running"]] do
+        assert %{"status" => "error", "error" => "runs retention " <> _rest} =
+                 CLI.exec(["prune_runs", dag_name | args]) |> Jason.decode!()
       end
 
       assert 4 == Flows.count_runs_on_dag(dag_id)
