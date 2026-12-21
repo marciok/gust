@@ -11,6 +11,85 @@ they ship with.
 Add your change under the version being developed, with `Unreleased` in place
 of the date. The publish workflow requires the version to have a dated entry.
 
+## [0.1.44] - Unreleased
+
+### Added
+
+- Run retention by age and status:
+  `runs: [retention: [max_count: 1_000, max_age: "20.days", status: :succeeded]]`.
+  `max_age` (`"<n>.<unit>"` with minutes, hours, days or weeks) is measured
+  from when a run finished;
+  `status` (`:succeeded`, `:failed` or a list, default both) limits which runs
+  are pruned and counted. A run is deleted when it breaks either `max_count`
+  or `max_age`, and at least one of them is required. Python DAGs pass the same
+  keys with string values. `mix gust.cli prune_runs` takes `--max-age` and
+  `--status` too ([#208](https://github.com/marciok/gust/pull/208)).
+- Trigger runs from the UI with custom parameters via the DAG summary's
+  **Trigger** dropdown: **Now** starts a run with no params, and
+  **Include params** opens a modal accepting a JSON object
+  ([#201](https://github.com/marciok/gust/issues/201)).
+- Progress indicator and status tracking for mapped tasks in the dashboard:
+  mapped task grid cells fill bottom-up to show completion (`done/total`), and
+  mapped groups stay `:running` while instances are active or between batches.
+- Interactive JSON viewer for task results and run params with **Expand all**,
+  **Collapse all**, **Copy**, and **Open** (opening `/tasks/:id/result` under
+  the dashboard path). Results whose JSON text exceeds
+  `config :gust_web, max_task_result_size: 100_000` bytes (100 KB default) stay
+  in the database and link to the full pretty-printed JSON endpoint instead
+  ([#205](https://github.com/marciok/gust/pull/205)).
+- Log pagination on the dashboard (100 logs per page by default; configure
+  with `config :gust_web, :log_page_size, n`), opening on the latest page,
+  following live logs, and showing page sizes in pagination controls
+  ([#207](https://github.com/marciok/gust/pull/207)).
+- Searchable, paginated DAGs listing (`/gust/dags`, 20 DAGs per page by
+  default; configure with `config :gust_web, :dag_page_size, n`) with
+  URL-synced search, failure filter and page
+  ([#207](https://github.com/marciok/gust/pull/207)).
+- Breadcrumbs in the selected-item header on the dashboard linking back to the
+  parent mapped task group, run or DAG
+  ([#202](https://github.com/marciok/gust/issues/202)).
+- Human-readable `schedule` descriptions and next run times in the DAG summary
+  alongside configured DAG options
+  ([#207](https://github.com/marciok/gust/pull/207)).
+
+### Changed
+
+- Moved task and run **Restart**, **Cancel** and **Health check** controls
+  into an **Actions** modal on the dashboard
+  ([#207](https://github.com/marciok/gust/pull/207)).
+- Highlighted selected task titles, refined mapped task counts and pagination
+  totals, and replaced `"·"` separators with `"|"` in the header navigation
+  ([#207](https://github.com/marciok/gust/pull/207)).
+
+### Fixed
+
+- Runs restarted or finished again mid-delete are no longer removed when
+  Postgres re-checks retention filters on concurrent updates
+  ([#208](https://github.com/marciok/gust/pull/208)).
+- Preserved `:waiting` and `:retrying` statuses for unmapped tasks in the
+  dashboard run history and graph.
+- Prevented double-counting live log notifications that were already included
+  in the initial paginated load
+  ([#207](https://github.com/marciok/gust/pull/207)).
+- Omitted unset DAG options from the DAG summary instead of showing defaults
+  ([#207](https://github.com/marciok/gust/pull/207)).
+
+### Documentation
+
+- Added a workflow basics guide (`apps/gust/guides/workflow_basics.md`) and
+  refactored `README.md` and `apps/gust/README.md`
+  ([#198](https://github.com/marciok/gust/pull/198)).
+
+### Internal
+
+- Run history queries (`Flows.get_dag_with_statuses!/2` and
+  `Flows.get_run_with_statuses!/1`) fetch one row per distinct
+  `(run_id, name, status)` with `status_count` instead of loading every task
+  row and payload ([#205](https://github.com/marciok/gust/pull/205)).
+- Updated Playwright health check e2e tests to open health checks through the
+  actions modal, and bumped `docker/setup-buildx-action` to v4
+  ([#200](https://github.com/marciok/gust/pull/200)).
+
 ## [0.1.43] - Unreleased
 
 ### Added
