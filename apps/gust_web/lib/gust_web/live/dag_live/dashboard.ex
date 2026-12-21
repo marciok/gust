@@ -498,6 +498,39 @@ defmodule GustWeb.DagLive.Dashboard do
     )
   end
 
+  attr :item, :any, required: true
+  attr :dag_name, :string, required: true
+  attr :page, :integer, required: true
+  attr :pinned_run_id, :any, required: true
+
+  defp item_title(assigns) do
+    {parent, parent_params, label} = SelectedItem.crumb(assigns.item)
+
+    query =
+      URI.encode_query(
+        parent_params ++ history_position_params(assigns.page, assigns.pinned_run_id)
+      )
+
+    assigns =
+      assigns
+      |> assign(:parent, parent || assigns.dag_name)
+      |> assign(:parent_path, ~g"/dags/#{assigns.dag_name}/dashboard?#{query}")
+      |> assign(:label, label)
+
+    ~H"""
+    <h3 id="selected-item-title" class="dag-card__title text-base breadcrumbs p-0">
+      <ul>
+        <li>
+          <.link id="selected-item-parent-link" navigate={@parent_path} class="font-normal">
+            {@parent}
+          </.link>
+        </li>
+        <li id="selected-item-label">{@label}</li>
+      </ul>
+    </h3>
+    """
+  end
+
   defp history_position_params(page, nil), do: [{"page", page}]
   defp history_position_params(_page, pinned_run_id), do: [{"pinned_run_id", pinned_run_id}]
 

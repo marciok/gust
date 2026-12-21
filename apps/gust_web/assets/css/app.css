@@ -110,6 +110,27 @@
   outline-offset: 2px;
 }
 
+/* Default link style. It lives in the base layer, after Tailwind's preflight
+   reset, so any component or utility class on a link (buttons, sidebar items,
+   text colors) still overrides it. */
+@layer base {
+  a {
+    color: var(--color-primary);
+    text-underline-offset: 3px;
+  }
+
+  a:hover {
+    text-decoration-line: underline;
+  }
+}
+
+@layer components {
+  .mobile-app-bar__brand:hover,
+  .sidebar__brand-link:hover {
+    text-decoration-line: none;
+  }
+}
+
 /* This file is for your main application CSS */
 
 .selected-run {
@@ -240,7 +261,7 @@
   }
 
   .dag-card__title a {
-    @apply text-base-content hover:underline decoration-2 underline-offset-4;
+    @apply text-primary hover:underline decoration-2 underline-offset-4;
   }
 
   .dag-card__title-with-icon {

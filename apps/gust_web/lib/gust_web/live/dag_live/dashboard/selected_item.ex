@@ -95,6 +95,23 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
       Enum.any?(@done_statuses, &MapSet.member?(statuses, &1))
   end
 
+  @doc """
+  Breadcrumb for the selected item title: `{parent_label, parent_params, label}`.
+  The parent is the closest one only: the mapped task group for a mapped
+  instance, the run for a task or a mapped task group, and the DAG for a run.
+  `parent_params` are the dashboard query params selecting the parent, empty
+  for the DAG.
+  """
+  def crumb(%Task{name: name, run_id: run_id, map_index: index}) when index != nil,
+    do: {name, [{"run_id", run_id}, {"task_name", name}], "[#{index}]"}
+
+  def crumb(%Task{name: name, run_id: run_id}), do: {"Run #{run_id}", [{"run_id", run_id}], name}
+
+  def crumb([%Task{name: name, run_id: run_id} | _tail]),
+    do: {"Run #{run_id}", [{"run_id", run_id}], name}
+
+  def crumb(%Run{id: id}), do: {nil, [], "Run #{id}"}
+
   def run_id(nil), do: nil
   def run_id(%Run{id: id}), do: id
   def run_id(%Task{run_id: run_id}), do: run_id

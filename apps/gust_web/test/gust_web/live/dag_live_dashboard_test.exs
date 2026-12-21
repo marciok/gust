@@ -135,6 +135,60 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{run.id}"
     end
 
+    test "run title links to its DAG", %{conn: conn, dag: dag, run: run} do
+      {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}")
+
+      assert dashboard_live |> element("#selected-item-label") |> render() =~ "Run #{run.id}"
+      assert dashboard_live |> element("#selected-item-parent-link") |> render_click()
+      assert_redirect dashboard_live, ~g"/dags/#{dag.name}/dashboard?page=1"
+    end
+
+    test "task title links to its run", %{conn: conn, dag: dag, run: run, task: task} do
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      assert dashboard_live |> element("#selected-item-label") |> render() =~ task.name
+
+      assert dashboard_live |> element("#selected-item-parent-link") |> render() =~
+               "Run #{run.id}"
+
+      assert dashboard_live |> element("#selected-item-parent-link") |> render_click()
+      assert_redirect dashboard_live, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&page=1"
+    end
+
+    test "mapped task titles link to their closest parent", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      dag_def: dag_def
+    } do
+      task_fixture(%{run_id: run.id, name: "mapped", map_index: 0})
+      task_fixture(%{run_id: run.id, name: "mapped", map_index: 3})
+      dag_id = dag.id
+
+      GustWeb.DAGLoaderMock
+      |> expect(:get_definition, 2, fn ^dag_id -> {:ok, dag_def} end)
+
+      {:ok, group_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped")
+
+      assert group_live |> element("#selected-item-label") |> render() =~ "mapped"
+      assert group_live |> element("#selected-item-parent-link") |> render() =~ "Run #{run.id}"
+
+      {:ok, instance_live, _html} =
+        live(
+          conn,
+          ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped&task_index=3"
+        )
+
+      assert instance_live |> element("#selected-item-label") |> render() =~ "[3]"
+      assert instance_live |> element("#selected-item-parent-link") |> render() =~ "mapped"
+      assert instance_live |> element("#selected-item-parent-link") |> render_click()
+
+      assert_redirect instance_live,
+                      ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped&page=1"
+    end
+
     test "only shows the retry tooltip while the selected task is awaiting its retry", %{
       conn: conn,
       dag: dag,

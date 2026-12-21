@@ -105,7 +105,7 @@
       <div class="flex gap-2 items-center text-xs font-medium text-base-content/70">
         <.link
           id="next-page"
-          class="inline-flex items-center gap-1 px-3 py-2 hover:text-base-content"
+          class="inline-flex items-center gap-1 px-3 py-2"
           navigate={~g"/dags/#{@dag_def.name}/dashboard?page=#{handle_page(@page, :next)}"}
         >
           <.icon name="hero-arrow-left-solid" class="h-3 w-3" /> Older
@@ -121,7 +121,7 @@
       <div class="flex gap-2 items-center">
         <.link
           id="prev-page"
-          class="inline-flex items-center gap-1 px-3 py-2 hover:text-base-content text-xs font-medium text-base-content/70"
+          class="inline-flex items-center gap-1 px-3 py-2 text-xs font-medium"
           navigate={~g"/dags/#{@dag_def.name}/dashboard?page=#{handle_page(@page, :prev)}"}
         >
           Newer <.icon name="hero-arrow-right-solid" class="h-3 w-3" />
@@ -144,7 +144,12 @@
     <section class="dag-card__header">
       <div class="dag-card__title-row">
         <div class="flex flex-col gap-1">
-          <h3 id="selected-item-title" class="dag-card__title text-base">{@item_name}</h3>
+          <.item_title
+            item={@selected_item}
+            dag_name={@dag_def.name}
+            page={@page}
+            pinned_run_id={@pinned_run_id}
+          />
           <%!-- <span :if={@item_id} class="text-sm text-base-content/70">ID {@item_id}</span> --%>
         </div>
         <.live_component
