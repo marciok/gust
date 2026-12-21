@@ -734,6 +734,29 @@ defmodule GustWeb.DagLiveDashboardTest do
       refute mermaid_source(dashboard_live) =~ "\nclass "
     end
 
+    test "keeps an unmapped task's waiting and retrying statuses", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      {:ok, task} = Flows.update_task_status(task, :waiting)
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}")
+
+      assert mermaid_source(dashboard_live) =~ "class #{task.name} status-waiting"
+      assert has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-waiting")
+      refute has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-running")
+
+      {:ok, _task} = Flows.update_task_status(task, :retrying)
+      Gust.PubSub.broadcast_run_status(run.id, :running, task.id)
+
+      assert mermaid_source(dashboard_live) =~ "class #{task.name} status-retrying"
+      refute mermaid_source(dashboard_live) =~ "class #{task.name} status-running"
+      assert has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-retrying")
+    end
+
     test "matches the selected run task statuses on the mermaid graph", %{
       conn: conn,
       dag: dag,
