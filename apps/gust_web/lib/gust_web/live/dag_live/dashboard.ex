@@ -32,13 +32,19 @@ defmodule GustWeb.DagLive.Dashboard do
     end
   end
 
-  defp task_cell_data(task_name, tasks_by_name, selected_item) do
+  defp task_cell_data(dag_def, task_name, tasks_by_name, selected_item) do
     task_instances = Map.get(tasks_by_name, task_name, [])
 
     if task_instances != [] do
+      status = SelectedItem.status(task_instances)
+
       %{
-        status: SelectedItem.status(task_instances),
-        selected: SelectedItem.task_group_selected?(selected_item, task_instances)
+        status: status,
+        selected: SelectedItem.task_group_selected?(selected_item, task_instances),
+        progress:
+          if(status == :running and mapped_task?(dag_def, task_name),
+            do: SelectedItem.progress(task_instances)
+          )
       }
     end
   end

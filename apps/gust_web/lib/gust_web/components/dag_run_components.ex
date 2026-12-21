@@ -64,6 +64,10 @@ defmodule GustWeb.DagRunComponents do
   attr :selected, :boolean, default: false
   attr :status, :atom, default: nil
 
+  attr :progress, :map,
+    default: nil,
+    doc: "`%{done: n, total: n}` for a running mapped task; fills the cell bottom-up"
+
   def task_cell(assigns) do
     ~H"""
     <div
@@ -72,12 +76,18 @@ defmodule GustWeb.DagRunComponents do
         "task-grid-cell border rounded",
         if(@status, do: "status-#{@status} active", else: "status-none"),
         @selected && "selected",
-        @status && "task-grid-cell--#{@status}"
+        @status && "task-grid-cell--#{@status}",
+        @progress && "task-grid-cell--progress"
       ]}
+      style={@progress && "--progress: #{progress_percent(@progress)}%"}
+      data-progress={@progress && "#{@progress.done}/#{@progress.total}"}
+      title={@progress && "#{@progress.done}/#{@progress.total} done"}
     >
     </div>
     """
   end
+
+  defp progress_percent(%{done: done, total: total}), do: div(done * 100, total)
 
   attr :run_id, :integer, required: true
   attr :name, :string, required: true
@@ -92,6 +102,7 @@ defmodule GustWeb.DagRunComponents do
         <.task_cell
           selected={@task_data[:selected]}
           status={@task_data[:status]}
+          progress={@task_data[:progress]}
           id={"#{@name}-at-run-#{@run_id}"}
         />
       </.link>

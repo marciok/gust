@@ -1540,6 +1540,57 @@ defmodule GustWeb.DagLiveDashboardTest do
   end
 
   describe "mapped tasks" do
+    test "fills a running mapped task's cell with its progress", %{conn: conn} do
+      dag = dag_fixture(%{name: "mapped_progress_dag"})
+      run = run_fixture(%{dag_id: dag.id})
+      done_run = run_fixture(%{dag_id: dag.id})
+
+      for {status, index} <- Enum.with_index([:succeeded, :failed, :running, :created]) do
+        task_fixture(%{run_id: run.id, name: "mapped", status: status, map_index: index})
+      end
+
+      for {status, index} <- Enum.with_index([:succeeded, :failed]) do
+        task_fixture(%{run_id: done_run.id, name: "mapped", status: status, map_index: index})
+      end
+
+      task_fixture(%{run_id: run.id, name: "plain", status: :running})
+
+      dag_file = Path.join(System.tmp_dir!(), "mapped_progress_dag.ex")
+      File.write!(dag_file, @code)
+      on_exit(fn -> File.rm_rf!(dag_file) end)
+
+      dag_def = %Definition{
+        name: dag.name,
+        mod: @mock_mod,
+        task_list: ["mapped", "plain"],
+        stages: [["mapped", "plain"]],
+        tasks: %{
+          "mapped" => %{
+            upstream: MapSet.new([]),
+            downstream: MapSet.new([]),
+            map_over: :source,
+            store_result: false
+          },
+          "plain" => %{upstream: MapSet.new([]), downstream: MapSet.new([]), store_result: false}
+        },
+        file_path: dag_file
+      }
+
+      expect(GustWeb.DAGLoaderMock, :get_definition, 2, fn _dag_id -> {:ok, dag_def} end)
+
+      {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#mapped-at-run-#{run.id}.status-running.task-grid-cell--progress[data-progress="2/4"][style="--progress: 50%"])
+             )
+
+      assert has_element?(dashboard_live, "#mapped-at-run-#{done_run.id}.status-failed")
+      refute has_element?(dashboard_live, "#mapped-at-run-#{done_run.id}[data-progress]")
+      assert has_element?(dashboard_live, "#plain-at-run-#{run.id}.status-running")
+      refute has_element?(dashboard_live, "#plain-at-run-#{run.id}[data-progress]")
+    end
+
     test "shows map badge and task run list instead of task result", %{conn: conn} do
       dag_name = "mapped_dashboard_dag"
       dag = dag_fixture(%{name: dag_name})
@@ -2283,7 +2334,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       {:ok, dashboard_live, _html} =
         live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task_name}")
 
-      assert render(element(dashboard_live, "[data-testid='status-badge']")) =~ "failed"
+      assert render(element(dashboard_live, "[data-testid='status-badge']")) =~ "running"
       assert has_element?(dashboard_live, "#cancel[disabled]")
 
       dashboard_live

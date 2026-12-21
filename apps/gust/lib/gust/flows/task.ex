@@ -23,6 +23,7 @@ defmodule Gust.Flows.Task do
 
     field :result, :map, default: %{}
     field :result_size, :integer, virtual: true
+    field :status_count, :integer, virtual: true
     field :error, :map, default: %{}
     field :params, :map, default: %{}
     field :waiting_for, :string
