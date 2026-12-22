@@ -90,7 +90,7 @@ of the date. The publish workflow requires the version to have a dated entry.
   actions modal, and bumped `docker/setup-buildx-action` to v4
   ([#200](https://github.com/marciok/gust/pull/200)).
 
-## [0.1.43] - Unreleased
+## [0.1.43]
 
 ### Added
 
