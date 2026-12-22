@@ -162,7 +162,7 @@ defmodule FlowsTest do
       assert Flows.list_dags() == [dag]
     end
 
-    test "get_dag_with_runs_and_tasks!/2 returns ordered runs with lightweight tasks" do
+    test "get_dag_with_statuses!/2 returns ordered runs with distinct task statuses" do
       name = "my_name"
       dag = dag_fixture(%{name: name})
 
@@ -170,50 +170,63 @@ defmodule FlowsTest do
       run_2 = run_fixture(%{dag_id: dag.id, inserted_at: ~N[2021-01-01 00:00:00]})
       _run_1 = run_fixture(%{dag_id: dag.id, inserted_at: ~N[2020-01-01 00:00:00]})
 
-      task =
+      for {index, status} <- [{0, :succeeded}, {1, :succeeded}, {2, :running}] do
         task_fixture(%{
           run_id: run_2.id,
           name: "my_task",
-          status: :succeeded,
-          map_index: 3,
-          result: %{"large" => "result"},
-          params: %{"large" => "params"},
-          error: %{"large" => "error"}
+          status: status,
+          map_index: index,
+          result: %{"large" => "result"}
         })
+      end
 
-      page_size = 2
-      offset = 0
+      task_fixture(%{run_id: run_2.id, name: "other_task", status: :created})
 
       loaded_dag =
-        Flows.get_dag_with_runs_and_tasks!(name, limit: page_size, offset: offset)
+        Flows.get_dag_with_statuses!(name, limit: 2, offset: 0)
 
       assert Enum.map(loaded_dag.runs, & &1.id) == [run_3.id, run_2.id]
 
       loaded_run = Enum.find(loaded_dag.runs, &(&1.id == run_2.id))
-      assert [loaded_task] = loaded_run.tasks
-
-      task_id = task.id
       run_id = run_2.id
 
-      assert %{
-               id: ^task_id,
-               name: "my_task",
-               status: :succeeded,
-               map_index: 3,
-               run_id: ^run_id
-             } = loaded_task
+      assert loaded_run.tasks
+             |> Enum.map(&{&1.run_id, &1.name, &1.status, &1.status_count})
+             |> Enum.sort() ==
+               [
+                 {run_id, "my_task", :running, 1},
+                 {run_id, "my_task", :succeeded, 2},
+                 {run_id, "other_task", :created, 1}
+               ]
 
-      assert loaded_task.result == %{}
-      assert loaded_task.params == %{}
-      assert loaded_task.error == %{}
-
-      full_task = Flows.get_task!(task.id)
-      assert full_task.result == %{"large" => "result"}
-      assert full_task.params == %{"large" => "params"}
-      assert full_task.error == %{"large" => "error"}
+      assert Enum.all?(loaded_run.tasks, &(is_nil(&1.id) and &1.result == %{}))
     end
 
-    test "get_dag_with_runs_and_tasks!/2 loads an pinned run window" do
+    test "get_run_with_statuses!/1 returns the run with distinct task statuses" do
+      dag = dag_fixture(%{name: "statuses"})
+      run = run_fixture(%{dag_id: dag.id})
+
+      for index <- 0..2 do
+        task_fixture(%{run_id: run.id, name: "mapped", status: :succeeded, map_index: index})
+      end
+
+      loaded_run = Flows.get_run_with_statuses!(run.id)
+      run_id = run.id
+
+      assert [
+               %Gust.Flows.Task{
+                 run_id: ^run_id,
+                 name: "mapped",
+                 status: :succeeded,
+                 status_count: 3,
+                 id: nil
+               }
+             ] = loaded_run.tasks
+
+      assert_raise Ecto.NoResultsError, fn -> Flows.get_run_with_statuses!(-1) end
+    end
+
+    test "get_dag_with_statuses!/2 loads an pinned run window" do
       dag = dag_fixture(%{name: "pinned_runs"})
       other_dag = dag_fixture(%{name: "other_pinned_runs"})
 
@@ -224,7 +237,7 @@ defmodule FlowsTest do
       other_pinn = run_fixture(%{dag_id: other_dag.id})
 
       loaded_dag =
-        Flows.get_dag_with_runs_and_tasks!(dag.name,
+        Flows.get_dag_with_statuses!(dag.name,
           limit: 3,
           pinned_run_id: pinn.id
         )
@@ -233,7 +246,7 @@ defmodule FlowsTest do
       refute Enum.any?(loaded_dag.runs, &(&1.id == newer.id))
 
       assert_raise Ecto.NoResultsError, fn ->
-        Flows.get_dag_with_runs_and_tasks!(dag.name,
+        Flows.get_dag_with_statuses!(dag.name,
           limit: 3,
           pinned_run_id: other_pinn.id
         )
@@ -503,6 +516,28 @@ defmodule FlowsTest do
       assert Enum.map(Flows.get_logs(task.id, "warn"), & &1.id) == [warn_log.id]
       assert Enum.map(Flows.get_logs(task.id, ""), & &1.id) == [info_log.id, warn_log.id]
     end
+
+    test "get_logs_page/4 and count_logs/2 page and count logs, optionally by level" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "my_task"})
+
+      [first, second, third] =
+        for level <- ["info", "warn", "info"] do
+          log_fixture(%{task_id: task.id, content: level, level: level, attempt: 1})
+        end
+
+      ids = fn logs -> Enum.map(logs, & &1.id) end
+
+      assert ids.(Flows.get_logs_page(task.id, "", 1, 2)) == [first.id, second.id]
+      assert ids.(Flows.get_logs_page(task.id, "", 2, 2)) == [third.id]
+      assert ids.(Flows.get_logs_page(task.id, "info", 1, 1)) == [first.id]
+      assert ids.(Flows.get_logs_page(task.id, "info", 2, 1)) == [third.id]
+
+      assert Flows.count_logs(task.id) == {3, third.id}
+      assert Flows.count_logs(task.id, "info") == {2, third.id}
+      assert Flows.count_logs(task.id, "error") == {0, nil}
+    end
   end
 
   describe "task" do
@@ -715,6 +750,44 @@ defmodule FlowsTest do
       assert id == mapped_task.id
 
       assert is_nil(Flows.get_task_by_name("mapped_task", run.id, 99))
+    end
+
+    test "get_task_by_name/4 leaves out a result larger than max_result_bytes" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task_fixture(%{run_id: run.id, name: "mapped_task", map_index: 1, result: %{"a" => "b"}})
+
+      assert %Task{result: %{"a" => "b"}, result_size: size} =
+               Flows.get_task_by_name("mapped_task", run.id, 1, max_result_bytes: 100)
+
+      assert %Task{result: nil, result_size: ^size} =
+               Flows.get_task_by_name("mapped_task", run.id, 1, max_result_bytes: size - 1)
+    end
+
+    test "get_task!/2 loads the result only when it fits in max_result_bytes" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "big", result: %{"data" => "xyz"}})
+      expected_size = byte_size(~s({"data": "xyz"}))
+
+      assert %Task{result: %{"data" => "xyz"}, result_size: ^expected_size, name: "big"} =
+               Flows.get_task!(task.id, max_result_bytes: expected_size)
+
+      assert %Task{result: nil, result_size: ^expected_size, name: "big"} =
+               Flows.get_task!(task.id, max_result_bytes: expected_size - 1)
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Flows.get_task!(-1, max_result_bytes: 10)
+      end
+    end
+
+    test "get_task_result_json/1 returns the result as pretty JSON text" do
+      dag = dag_fixture(%{name: "some_name"})
+      run = run_fixture(%{dag_id: dag.id})
+      task = task_fixture(%{run_id: run.id, name: "saved", result: %{"stdout" => "ok"}})
+
+      assert Flows.get_task_result_json(task.id) == ~s({\n    "stdout": "ok"\n})
+      assert is_nil(Flows.get_task_result_json(-1))
     end
 
     test "reconcile_run_tasks/2 does not create duplicate task identities" do

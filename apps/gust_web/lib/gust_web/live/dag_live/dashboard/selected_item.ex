@@ -6,19 +6,16 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   alias Gust.Flows.Task
   alias Gust.PubSub
 
+  @active_statuses [:running, :retrying, :waiting]
   @pending_statuses [:created, :enqueued]
-  @done_statuses [:succeeded, :skipped]
-
-  @aggregate_status_precedence [
-    :failed,
-    :upstream_failed,
-    :retrying,
-    :running,
-    :waiting,
+  @done_statuses [:succeeded, :failed, :skipped, :upstream_failed]
+  @settled_status_precedence [
     :enqueued,
     :created,
-    :skipped,
-    :succeeded
+    :failed,
+    :upstream_failed,
+    :succeeded,
+    :skipped
   ]
 
   def load(params) do
@@ -38,9 +35,27 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
       item_updated_at: updated_at,
       item_params: params(item),
       item_error: error(item),
-      item_result: result(item)
+      item_result: result(item),
+      item_result_size: result_size(item)
     }
   end
+
+  @doc """
+  Gets a task for display. Its result is left in the database when its JSON
+  text is larger than `max_task_result_size/0`, so the LiveView never
+  holds it.
+  """
+  def get_task!(id), do: Flows.get_task!(id, max_result_bytes: max_task_result_size())
+
+  @doc """
+  Largest result, in bytes of JSON text, previewed in the dashboard. Read at
+  runtime from the `:max_task_result_size` config of `:gust_web`, so it
+  can be set in `config/runtime.exs`; defaults to 100 KB:
+
+      config :gust_web, max_task_result_size: 500_000
+  """
+  def max_task_result_size,
+    do: Application.get_env(:gust_web, :max_task_result_size, 100_000)
 
   def expanded_items(tasks) when is_list(tasks), do: tasks
   def expanded_items(_item), do: []
@@ -53,35 +68,67 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   def expanded(_item), do: []
 
   @doc """
-  Returns the status shown for an item. A group of mapped task instances
-  shows the most important status among them, following
-  `@aggregate_status_precedence`. A group with both finished and not yet
-  started instances counts as running, so it doesn't switch to `created`
-  between pages of instances.
+  Returns the status shown for an item. A group of mapped task instances is
+  reduced to one status:
+
+    * `:running` while any instance is running, retrying or waiting, or
+      while some have finished and others haven't started, so the group
+      doesn't switch to `:created` between batches of instances.
+    * `:enqueued` or `:created` while none has started.
+    * Once all are done: `:failed` if any failed, else `:upstream_failed` if
+      any did, `:skipped` if all were skipped, and `:succeeded` otherwise.
+
+  Outside of running, the first status of `@settled_status_precedence` found
+  among the instances wins.
   """
   def status(nil), do: nil
   def status(%Task{status: status}), do: status
   def status(%Run{status: status}), do: status
 
   def status([%Task{} | _tail] = tasks) do
-    statuses = tasks |> Enum.map(& &1.status) |> MapSet.new()
+    statuses = MapSet.new(tasks, & &1.status)
 
-    statuses =
-      if in_progress?(statuses), do: MapSet.put(statuses, :running), else: statuses
-
-    Enum.find(@aggregate_status_precedence, &MapSet.member?(statuses, &1))
+    if in_progress?(statuses),
+      do: :running,
+      else: Enum.find(@settled_status_precedence, &MapSet.member?(statuses, &1))
   end
 
   defp in_progress?(statuses) do
-    Enum.any?(@pending_statuses, &MapSet.member?(statuses, &1)) and
-      Enum.any?(@done_statuses, &MapSet.member?(statuses, &1))
+    any_of?(statuses, @active_statuses) or
+      (any_of?(statuses, @pending_statuses) and any_of?(statuses, @done_statuses))
   end
 
-  def logs(item, level \\ nil)
-  def logs(nil, _level), do: []
-  def logs(%Task{} = task, level), do: Flows.get_logs(task.id, level)
-  def logs(%Run{}, _level), do: []
-  def logs([%Task{} | _tail], _level), do: []
+  defp any_of?(statuses, group), do: Enum.any?(group, &MapSet.member?(statuses, &1))
+
+  @doc """
+  Progress of a group of mapped task instances: how many are done (succeeded,
+  failed, skipped or upstream failed) out of the total. Tasks loaded for the
+  run history stand for `status_count` instances each.
+  """
+  def progress(tasks) do
+    Enum.reduce(tasks, %{done: 0, total: 0}, fn task, acc ->
+      count = task.status_count || 1
+      done = if task.status in @done_statuses, do: count, else: 0
+      %{done: acc.done + done, total: acc.total + count}
+    end)
+  end
+
+  @doc """
+  Breadcrumb for the selected item title: `{parent_label, parent_params, label}`.
+  The parent is the closest one only: the mapped task group for a mapped
+  instance, the run for a task or a mapped task group, and the DAG for a run.
+  `parent_params` are the dashboard query params selecting the parent, empty
+  for the DAG.
+  """
+  def crumb(%Task{name: name, run_id: run_id, map_index: index}) when index != nil,
+    do: {name, [{"run_id", run_id}, {"task_name", name}], "[#{index}]"}
+
+  def crumb(%Task{name: name, run_id: run_id}), do: {"Run #{run_id}", [{"run_id", run_id}], name}
+
+  def crumb([%Task{name: name, run_id: run_id} | _tail]),
+    do: {"Run #{run_id}", [{"run_id", run_id}], name}
+
+  def crumb(%Run{id: id}), do: {nil, [], "Run #{id}"}
 
   def run_id(nil), do: nil
   def run_id(%Run{id: id}), do: id
@@ -103,17 +150,20 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   def task_group_selected?(_item, _tasks), do: false
 
   defp fetch(%{"run_id" => run_id, "task_name" => task_name, "task_index" => task_index}),
-    do: Flows.get_task_by_name(task_name, run_id, task_index)
+    do:
+      Flows.get_task_by_name(task_name, run_id, task_index,
+        max_result_bytes: max_task_result_size()
+      )
 
   defp fetch(%{"run_id" => run_id, "task_name" => task_name}) do
     case Flows.get_tasks_by_name(task_name, run_id, :omit_payloads) do
       [] -> nil
-      [task] when is_nil(task.map_index) -> Flows.get_task!(task.id)
+      [task] when is_nil(task.map_index) -> get_task!(task.id)
       tasks -> tasks
     end
   end
 
-  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_tasks!(run_id)
+  defp fetch(%{"run_id" => run_id}), do: Flows.get_run_with_statuses!(run_id)
   defp fetch(_params), do: nil
 
   defp subscribe(nil), do: nil
@@ -169,6 +219,9 @@ defmodule GustWeb.DagLive.Dashboard.SelectedItem do
   defp result(%Task{result: result}), do: result
   defp result(%Run{}), do: %{}
   defp result([%Task{} | _tail]), do: %{}
+
+  defp result_size(%Task{result_size: size}), do: size
+  defp result_size(_item), do: nil
 
   defp same_task_group?(tasks, run_id, name),
     do: Enum.any?(tasks, &(&1.run_id == run_id and &1.name == name))

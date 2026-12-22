@@ -23,10 +23,7 @@ defmodule GustWeb.DagLiveTest do
         broken_dag.id => {:error, {}}
       }
 
-      GustWeb.DAGLoaderMock
-      |> expect(:get_definitions, 2, fn ->
-        dag_defs
-      end)
+      stub(GustWeb.DAGLoaderMock, :get_definitions, fn -> dag_defs end)
 
       %{
         conn: conn,
@@ -105,9 +102,6 @@ defmodule GustWeb.DagLiveTest do
       assert has_element?(index_live, "#dag-run-history-#{dag.id}")
       assert has_element?(index_live, "#dag-run-history-#{successful_dag.id}")
 
-      GustWeb.DAGLoaderMock
-      |> expect(:get_definitions, fn -> dag_defs end)
-
       index_live
       |> form("#dag-filter-form", filters: %{failed_runs_only: "true"})
       |> render_change()
@@ -115,9 +109,6 @@ defmodule GustWeb.DagLiveTest do
       assert has_element?(index_live, "#recent-failures-only:checked")
       assert has_element?(index_live, "#dag-run-history-#{dag.id}")
       refute has_element?(index_live, "#dag-run-history-#{successful_dag.id}")
-
-      GustWeb.DAGLoaderMock
-      |> expect(:get_definitions, fn -> dag_defs end)
 
       index_live
       |> form("#dag-filter-form", filters: %{failed_runs_only: "false"})
@@ -136,15 +127,17 @@ defmodule GustWeb.DagLiveTest do
       failed_run = run_fixture(%{dag_id: broken_dag.id, status: :failed})
       {:ok, index_live, _html} = live(conn, ~g"/dags")
 
-      GustWeb.DAGLoaderMock
-      |> expect(:get_definitions, fn -> dag_defs end)
-
       index_live
       |> form("#dag-filter-form", filters: %{failed_runs_only: "true"})
       |> render_change()
 
       assert has_element?(index_live, "#broken-dags > div")
       refute has_element?(index_live, "#dag-run-history-#{broken_dag.id}")
+
+      dag_defs =
+        Map.put(dag_defs, broken_dag.id, {:ok, %Gust.DAG.Definition{name: broken_dag.name}})
+
+      stub(GustWeb.DAGLoaderMock, :get_definitions, fn -> dag_defs end)
 
       send(
         index_live.pid,
@@ -170,9 +163,6 @@ defmodule GustWeb.DagLiveTest do
       _successful_run = run_fixture(%{dag_id: successful_dag.id, status: :succeeded})
       {:ok, index_live, _html} = live(conn, ~g"/dags")
 
-      GustWeb.DAGLoaderMock
-      |> expect(:get_definitions, fn -> dag_defs end)
-
       index_live
       |> form("#dag-filter-form", filters: %{failed_runs_only: "true"})
       |> render_change()
@@ -192,11 +182,18 @@ defmodule GustWeb.DagLiveTest do
       refute has_element?(index_live, "#dag-run-history-#{successful_dag.id}")
     end
 
-    test "dag file was reloaded", %{conn: conn, dag: dag, broken_dag: broken_dag} do
+    test "dag file was reloaded", %{
+      conn: conn,
+      dag: dag,
+      broken_dag: broken_dag,
+      dag_defs: dag_defs
+    } do
       {:ok, index_live, _html} = live(conn, ~g"/dags")
       dag_name = dag.name
 
       dag_def = %Gust.DAG.Definition{name: broken_dag.name}
+      dag_defs = Map.put(dag_defs, broken_dag.id, {:ok, dag_def})
+      stub(GustWeb.DAGLoaderMock, :get_definitions, fn -> dag_defs end)
 
       send(
         index_live.pid,
@@ -208,17 +205,18 @@ defmodule GustWeb.DagLiveTest do
       refute broken_dag_html =~ broken_dag.name
     end
 
-    test "file reload event when parse errored", %{conn: conn, dag: dag} do
+    test "file reload event when parse errored", %{conn: conn, dag: dag, dag_defs: dag_defs} do
       {:ok, index_live, _html} = live(conn, ~g"/dags")
 
       dag_name = dag.name
+      dag_defs = Map.put(dag_defs, dag.id, {:error, {}})
+      stub(GustWeb.DAGLoaderMock, :get_definitions, fn -> dag_defs end)
 
       send(
         index_live.pid,
         {:dag, :file_updated, %{action: "reload", dag_name: dag_name, parse_result: {:error, {}}}}
       )
 
-      Process.sleep(200)
       broken_dag_html = index_live |> element("#broken-dags") |> render()
       dag_html = index_live |> element("#dags") |> render()
 
@@ -226,11 +224,13 @@ defmodule GustWeb.DagLiveTest do
       refute dag_html =~ dag.name
     end
 
-    test "file deletion event when a dag exists", %{conn: conn, dag: dag} do
+    test "file deletion event when a dag exists", %{conn: conn, dag: dag, dag_defs: dag_defs} do
       {:ok, index_live, _html} = live(conn, ~g"/dags")
 
       dag_name = dag.name
       Flows.delete_dag!(dag)
+      dag_defs = Map.delete(dag_defs, dag.id)
+      stub(GustWeb.DAGLoaderMock, :get_definitions, fn -> dag_defs end)
 
       send(
         index_live.pid,
@@ -253,11 +253,75 @@ defmodule GustWeb.DagLiveTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      triggered_flash = index_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      assert has_element?(index_live, "#trigger-menu-#{dag.id} #trigger-now-#{dag.id}")
+      assert has_element?(index_live, "#trigger-menu-#{dag.id} #trigger-with-params-#{dag.id}")
+
+      triggered_flash = trigger_run(index_live, dag.id)
 
       last_run = Flows.get_dag_with_runs!(dag_id).runs |> List.last()
 
       assert triggered_flash =~ "Run #{last_run.id} triggered"
+      assert last_run.params == %{}
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+    end
+
+    test "triggers a run with the params given in the modal", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+
+      GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
+
+      refute has_element?(index_live, "#trigger-form-#{dag.id}")
+
+      trigger_run(index_live, dag.id, ~s({"order_id": 42, "dry_run": true}))
+
+      last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
+
+      assert last_run.params == %{"order_id" => 42, "dry_run" => true}
+      refute has_element?(index_live, "#trigger-form-#{dag.id}")
+    end
+
+    test "empty params in the modal trigger a run without params", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+
+      GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
+
+      trigger_run(index_live, dag.id, "  \n ")
+
+      last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
+
+      assert last_run.params == %{}
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+    end
+
+    test "rejects params that are not a JSON object", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+      runs_before = length(Flows.get_dag_with_runs!(dag.id).runs)
+
+      index_live |> element("#trigger-with-params-#{dag.id}") |> render_click()
+
+      assert index_live
+             |> form("#trigger-form-#{dag.id}", trigger: %{params: "{not json"})
+             |> render_change() =~ "is not valid JSON"
+
+      assert index_live
+             |> form("#trigger-form-#{dag.id}", trigger: %{params: "[1, 2]"})
+             |> render_submit() =~ "must be a JSON object"
+
+      assert has_element?(index_live, "#trigger-form-#{dag.id}")
+      assert length(Flows.get_dag_with_runs!(dag.id).runs) == runs_before
+    end
+
+    test "closing the trigger modal does not trigger a run", %{conn: conn, dag: dag} do
+      {:ok, index_live, _html} = live(conn, ~g"/dags")
+      runs_before = length(Flows.get_dag_with_runs!(dag.id).runs)
+
+      index_live |> element("#trigger-with-params-#{dag.id}") |> render_click()
+      assert has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+
+      index_live |> element("#trigger-cancel-#{dag.id}") |> render_click()
+
+      refute has_element?(index_live, "#trigger-modal-#{dag.id}.modal-open")
+      assert length(Flows.get_dag_with_runs!(dag.id).runs) == runs_before
     end
 
     test "triggering a paused dag shows a warning", %{conn: conn, dag: dag} do
@@ -266,7 +330,7 @@ defmodule GustWeb.DagLiveTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      index_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(index_live, dag.id)
 
       last_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -278,5 +342,16 @@ defmodule GustWeb.DagLiveTest do
 
       refute has_element?(index_live, "#flash-info")
     end
+  end
+
+  defp trigger_run(view, dag_id) do
+    view |> element("#trigger-now-#{dag_id}") |> render_click()
+    render(view)
+  end
+
+  defp trigger_run(view, dag_id, params) do
+    view |> element("#trigger-with-params-#{dag_id}") |> render_click()
+    view |> form("#trigger-form-#{dag_id}", trigger: %{params: params}) |> render_submit()
+    render(view)
   end
 end

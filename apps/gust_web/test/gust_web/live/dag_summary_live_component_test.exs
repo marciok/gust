@@ -108,18 +108,6 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
   end
 
   describe "options" do
-    test "shows only the options the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
-      {:ok, dag_summary, _html} =
-        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
-          id: dag.id,
-          dag: dag,
-          dag_def: dag_def
-        })
-
-      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "* * * *"
-      refute has_element?(dag_summary, "#dag-retention-#{dag.id}")
-    end
-
     test "hides the options section when no option is set", %{
       conn: conn,
       dag: dag,
@@ -132,23 +120,63 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
           dag_def: %{dag_def | options: []}
         })
 
-      refute has_element?(dag_summary, "#dag-schedule-#{dag.id}")
       refute has_element?(dag_summary, ".dag-card__meta")
     end
 
-    test "shows the concurrency when set", %{conn: conn, dag: dag, dag_def: dag_def} do
+    test "shows only the options the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
       {:ok, dag_summary, _html} =
         live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
           id: dag.id,
           dag: dag,
-          dag_def: %{dag_def | options: [runs: [concurrency: :sequential]]}
+          dag_def: %{dag_def | options: [on_finished_callback: :notify]}
         })
 
-      assert dag_summary |> element("#dag-concurrency-#{dag.id}") |> render() =~ "sequential"
-      refute has_element?(dag_summary, "#dag-schedule-#{dag.id}")
+      assert dag_summary |> element("#dag-callback-#{dag.id}") |> render() =~ "notify"
+
+      for key <- ~w(schedule retention concurrency) do
+        refute has_element?(dag_summary, "#dag-#{key}-#{dag.id}")
+      end
     end
 
-    test "hides the schedule when only a retention is set", %{
+    test "shows every option the dag sets", %{conn: conn, dag: dag, dag_def: dag_def} do
+      options = [
+        schedule: "* * * * *",
+        on_finished_callback: :notify,
+        runs: [retention: [max_count: 5000], concurrency: :sequential]
+      ]
+
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: options}
+        })
+
+      for {key, value} <- [
+            {"schedule", "Every minute"},
+            {"callback", "notify"},
+            {"retention", "max_count: 5000"},
+            {"concurrency", "sequential"}
+          ] do
+        assert dag_summary |> element("#dag-#{key}-#{dag.id}") |> render() =~ value
+      end
+    end
+
+    test "shows the retention age and statuses", %{conn: conn, dag: dag, dag_def: dag_def} do
+      options = [runs: [retention: [max_age: "20.days", status: :succeeded]]]
+
+      {:ok, dag_summary, _html} =
+        live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
+          id: dag.id,
+          dag: dag,
+          dag_def: %{dag_def | options: options}
+        })
+
+      assert dag_summary |> element("#dag-retention-#{dag.id}") |> render() =~
+               "max_age: 20.days, status: succeeded"
+    end
+
+    test "describes the schedule with its expression and next run", %{
       conn: conn,
       dag: dag,
       dag_def: dag_def
@@ -157,37 +185,48 @@ defmodule GustWeb.DagSummaryLiveComponentTest do
         live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
           id: dag.id,
           dag: dag,
-          dag_def: %{dag_def | options: [runs: [retention: [max_count: 10]]]}
+          dag_def: %{dag_def | options: [schedule: "@daily"]}
         })
 
-      refute has_element?(dag_summary, "#dag-schedule-#{dag.id}")
-      assert has_element?(dag_summary, "#dag-retention-#{dag.id}")
-    end
-  end
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "Every day at 00:00"
 
-  describe "run retention" do
-    test "is hidden when the dag has no retention", %{conn: conn, dag: dag, dag_def: dag_def} do
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "@daily"
+      assert hint =~ "Next: 00:00:00"
+    end
+
+    test "shows the expression it can't describe as the value", %{
+      conn: conn,
+      dag: dag,
+      dag_def: dag_def
+    } do
       {:ok, dag_summary, _html} =
         live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
           id: dag.id,
           dag: dag,
-          dag_def: dag_def
+          dag_def: %{dag_def | options: [schedule: "0 9-17 * * *"]}
         })
 
-      refute has_element?(dag_summary, "#dag-retention-#{dag.id}")
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "0 9-17 * * *"
+
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "Next: "
+      refute hint =~ "9-17"
     end
 
-    test "shows the retention", %{conn: conn, dag: dag, dag_def: dag_def} do
-      dag_def = %{dag_def | options: [runs: [retention: [max_count: 5000]]]}
-
+    test "shows no next run for @reboot", %{conn: conn, dag: dag, dag_def: dag_def} do
       {:ok, dag_summary, _html} =
         live_component_isolated(conn, GustWeb.DagSummaryComponent, %{
           id: dag.id,
           dag: dag,
-          dag_def: dag_def
+          dag_def: %{dag_def | options: [schedule: "@reboot"]}
         })
 
-      assert dag_summary |> element("#dag-retention-#{dag.id}") |> render() =~ "max_count: 5000"
+      assert dag_summary |> element("#dag-schedule-#{dag.id}") |> render() =~ "At startup"
+
+      hint = dag_summary |> element("#dag-schedule-hint-#{dag.id}") |> render()
+      assert hint =~ "@reboot"
+      refute hint =~ "Next"
     end
   end
 end

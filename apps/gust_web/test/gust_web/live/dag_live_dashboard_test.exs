@@ -131,8 +131,62 @@ defmodule GustWeb.DagLiveDashboardTest do
       {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run_id}")
 
       assert has_element?(dashboard_live, ".breadcrumbs")
-      assert render(element(dashboard_live, "#selected-item")) =~ "Selected Run #{run.id}"
-      assert render(element(dashboard_live, "#selected-item")) =~ "ID #{run.id}"
+      assert render(element(dashboard_live, "#selected-item-title")) =~ "Run #{run.id}"
+      assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{run.id}"
+    end
+
+    test "run title links to its DAG", %{conn: conn, dag: dag, run: run} do
+      {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}")
+
+      assert dashboard_live |> element("#selected-item-label") |> render() =~ "Run #{run.id}"
+      assert dashboard_live |> element("#selected-item-parent-link") |> render_click()
+      assert_redirect dashboard_live, ~g"/dags/#{dag.name}/dashboard?page=1"
+    end
+
+    test "task title links to its run", %{conn: conn, dag: dag, run: run, task: task} do
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      assert dashboard_live |> element("#selected-item-label") |> render() =~ task.name
+
+      assert dashboard_live |> element("#selected-item-parent-link") |> render() =~
+               "Run #{run.id}"
+
+      assert dashboard_live |> element("#selected-item-parent-link") |> render_click()
+      assert_redirect dashboard_live, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&page=1"
+    end
+
+    test "mapped task titles link to their closest parent", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      dag_def: dag_def
+    } do
+      task_fixture(%{run_id: run.id, name: "mapped", map_index: 0})
+      task_fixture(%{run_id: run.id, name: "mapped", map_index: 3})
+      dag_id = dag.id
+
+      GustWeb.DAGLoaderMock
+      |> expect(:get_definition, 2, fn ^dag_id -> {:ok, dag_def} end)
+
+      {:ok, group_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped")
+
+      assert group_live |> element("#selected-item-label") |> render() =~ "mapped"
+      assert group_live |> element("#selected-item-parent-link") |> render() =~ "Run #{run.id}"
+
+      {:ok, instance_live, _html} =
+        live(
+          conn,
+          ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped&task_index=3"
+        )
+
+      assert instance_live |> element("#selected-item-label") |> render() =~ "[3]"
+      assert instance_live |> element("#selected-item-parent-link") |> render() =~ "mapped"
+      assert instance_live |> element("#selected-item-parent-link") |> render_click()
+
+      assert_redirect instance_live,
+                      ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=mapped&page=1"
     end
 
     test "only shows the retry tooltip while the selected task is awaiting its retry", %{
@@ -396,8 +450,8 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert dashboard_live |> element("#updated-at") |> render() =~
                Calendar.strftime(task.updated_at, short_format)
 
-      assert render(element(dashboard_live, "#selected-item")) =~ "Selected #{task.name}"
-      assert render(element(dashboard_live, "#selected-item")) =~ "ID #{task.id}"
+      assert render(element(dashboard_live, "#selected-item-title")) =~ task.name
+      assert render(element(dashboard_live, "#selected-item #ID")) =~ "#{task.id}"
 
       assert dashboard_live
              |> element("##{task.name}-at-run-#{run.id}.selected")
@@ -452,7 +506,67 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert task_result_html =~ result |> Map.values() |> Enum.join()
       assert task_result_html =~ result |> Map.keys() |> Enum.join()
       assert has_element?(dashboard_live, "#task-result-title")
-      assert has_element?(dashboard_live, "#task-result-code[phx-hook='CodeHighlight']")
+      assert has_element?(dashboard_live, "#task-result[phx-hook='JsonViewer']")
+      assert has_element?(dashboard_live, "#task-result-tree[phx-update='ignore']")
+
+      for action <- ~w(expand-all collapse-all copy) do
+        assert has_element?(
+                 dashboard_live,
+                 "#task-result-#{action}[data-json-action='#{action}']"
+               )
+      end
+
+      refute has_element?(dashboard_live, "#task-result-too-large")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#task-result-open[href="#{~g"/tasks/#{task.id}/result"}"])
+             )
+    end
+
+    test "uses the configured max result preview size", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      previous = Application.fetch_env(:gust_web, :max_task_result_size)
+      Application.put_env(:gust_web, :max_task_result_size, 10)
+
+      on_exit(fn ->
+        case previous do
+          {:ok, value} -> Application.put_env(:gust_web, :max_task_result_size, value)
+          :error -> Application.delete_env(:gust_web, :max_task_result_size)
+        end
+      end)
+
+      Flows.update_task_result(task, %{"less_than_jake" => "Sleep It Off"})
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      refute has_element?(dashboard_live, "#task-result")
+      assert has_element?(dashboard_live, "#task-result-too-large")
+    end
+
+    test "links to a separate page instead of previewing a large result", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      Flows.update_task_result(task, %{"data" => String.duplicate("x", 150_000)})
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task.name}")
+
+      refute has_element?(dashboard_live, "#task-result")
+      assert has_element?(dashboard_live, "#task-result-too-large")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#task-result-open-link[href="#{~g"/tasks/#{task.id}/result"}"])
+             )
     end
 
     test "display task error", %{
@@ -618,6 +732,29 @@ defmodule GustWeb.DagLiveDashboardTest do
       mermaid_html = render(element(dashboard_live, "#mermaid-chart"))
       assert mermaid_html =~ GustWeb.Mermaid.chart(@tasks) |> String.replace("-->", "--&gt;")
       refute mermaid_source(dashboard_live) =~ "\nclass "
+    end
+
+    test "keeps an unmapped task's waiting and retrying statuses", %{
+      conn: conn,
+      dag: dag,
+      run: run,
+      task: task
+    } do
+      {:ok, task} = Flows.update_task_status(task, :waiting)
+
+      {:ok, dashboard_live, _html} =
+        live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}")
+
+      assert mermaid_source(dashboard_live) =~ "class #{task.name} status-waiting"
+      assert has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-waiting")
+      refute has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-running")
+
+      {:ok, _task} = Flows.update_task_status(task, :retrying)
+      Gust.PubSub.broadcast_run_status(run.id, :running, task.id)
+
+      assert mermaid_source(dashboard_live) =~ "class #{task.name} status-retrying"
+      refute mermaid_source(dashboard_live) =~ "class #{task.name} status-running"
+      assert has_element?(dashboard_live, "##{task.name}-at-run-#{run.id}.status-retrying")
     end
 
     test "matches the selected run task statuses on the mermaid graph", %{
@@ -1285,10 +1422,11 @@ defmodule GustWeb.DagLiveDashboardTest do
         Flows.get_run!(new_run.id)
       end)
 
-      triggered_flash = dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      triggered_flash = trigger_run(dashboard_live, dag.id, ~s({"brand": "ford"}))
       last_run = Flows.get_dag_with_runs!(dag_id).runs |> List.last()
 
       assert triggered_flash =~ "Run #{last_run.id} triggered"
+      assert last_run.params == %{"brand" => "ford"}
 
       assert has_element?(
                dashboard_live,
@@ -1313,9 +1451,7 @@ defmodule GustWeb.DagLiveDashboardTest do
         Flows.get_run!(new_run.id)
       end)
 
-      dashboard_live
-      |> element("#trigger-dag-run-#{dag.id}")
-      |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -1339,7 +1475,7 @@ defmodule GustWeb.DagLiveDashboardTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -1368,7 +1504,7 @@ defmodule GustWeb.DagLiveDashboardTest do
 
       GustWeb.DAGRunTriggerMock |> expect(:dispatch_run, fn new_run -> new_run end)
 
-      dashboard_live |> element("#trigger-dag-run-#{dag.id}") |> render_click()
+      trigger_run(dashboard_live, dag.id)
 
       triggered_run = Flows.get_dag_with_runs!(dag.id).runs |> List.last()
 
@@ -1394,7 +1530,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       assert params_html =~ "ford"
       assert params_html =~ "ranger"
       assert has_element?(dashboard_live, "#run-params-title")
-      assert has_element?(dashboard_live, "#run-params-code[phx-hook='CodeHighlight']")
+      assert has_element?(dashboard_live, "#run-params[phx-hook='JsonViewer']")
     end
 
     test "hide run params section when params are empty", %{
@@ -1427,6 +1563,57 @@ defmodule GustWeb.DagLiveDashboardTest do
   end
 
   describe "mapped tasks" do
+    test "fills a running mapped task's cell with its progress", %{conn: conn} do
+      dag = dag_fixture(%{name: "mapped_progress_dag"})
+      run = run_fixture(%{dag_id: dag.id})
+      done_run = run_fixture(%{dag_id: dag.id})
+
+      for {status, index} <- Enum.with_index([:succeeded, :failed, :running, :created]) do
+        task_fixture(%{run_id: run.id, name: "mapped", status: status, map_index: index})
+      end
+
+      for {status, index} <- Enum.with_index([:succeeded, :failed]) do
+        task_fixture(%{run_id: done_run.id, name: "mapped", status: status, map_index: index})
+      end
+
+      task_fixture(%{run_id: run.id, name: "plain", status: :running})
+
+      dag_file = Path.join(System.tmp_dir!(), "mapped_progress_dag.ex")
+      File.write!(dag_file, @code)
+      on_exit(fn -> File.rm_rf!(dag_file) end)
+
+      dag_def = %Definition{
+        name: dag.name,
+        mod: @mock_mod,
+        task_list: ["mapped", "plain"],
+        stages: [["mapped", "plain"]],
+        tasks: %{
+          "mapped" => %{
+            upstream: MapSet.new([]),
+            downstream: MapSet.new([]),
+            map_over: :source,
+            store_result: false
+          },
+          "plain" => %{upstream: MapSet.new([]), downstream: MapSet.new([]), store_result: false}
+        },
+        file_path: dag_file
+      }
+
+      expect(GustWeb.DAGLoaderMock, :get_definition, 2, fn _dag_id -> {:ok, dag_def} end)
+
+      {:ok, dashboard_live, _html} = live(conn, ~g"/dags/#{dag.name}/dashboard")
+
+      assert has_element?(
+               dashboard_live,
+               ~s(#mapped-at-run-#{run.id}.status-running.task-grid-cell--progress[data-progress="2/4"][style="--progress: 50%"])
+             )
+
+      assert has_element?(dashboard_live, "#mapped-at-run-#{done_run.id}.status-failed")
+      refute has_element?(dashboard_live, "#mapped-at-run-#{done_run.id}[data-progress]")
+      assert has_element?(dashboard_live, "#plain-at-run-#{run.id}.status-running")
+      refute has_element?(dashboard_live, "#plain-at-run-#{run.id}[data-progress]")
+    end
+
     test "shows map badge and task run list instead of task result", %{conn: conn} do
       dag_name = "mapped_dashboard_dag"
       dag = dag_fixture(%{name: dag_name})
@@ -2170,7 +2357,7 @@ defmodule GustWeb.DagLiveDashboardTest do
       {:ok, dashboard_live, _html} =
         live(conn, ~g"/dags/#{dag.name}/dashboard?run_id=#{run.id}&task_name=#{task_name}")
 
-      assert render(element(dashboard_live, "[data-testid='status-badge']")) =~ "failed"
+      assert render(element(dashboard_live, "[data-testid='status-badge']")) =~ "running"
       assert has_element?(dashboard_live, "#cancel[disabled]")
 
       dashboard_live
@@ -2462,5 +2649,16 @@ defmodule GustWeb.DagLiveDashboardTest do
     previous = Application.get_env(:gust_web, :dashboard_refresh_interval)
     Application.put_env(:gust_web, :dashboard_refresh_interval, interval)
     on_exit(fn -> Application.put_env(:gust_web, :dashboard_refresh_interval, previous) end)
+  end
+
+  defp trigger_run(view, dag_id) do
+    view |> element("#trigger-now-#{dag_id}") |> render_click()
+    render(view)
+  end
+
+  defp trigger_run(view, dag_id, params) do
+    view |> element("#trigger-with-params-#{dag_id}") |> render_click()
+    view |> form("#trigger-form-#{dag_id}", trigger: %{params: params}) |> render_submit()
+    render(view)
   end
 end

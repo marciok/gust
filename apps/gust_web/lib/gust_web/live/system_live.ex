@@ -2,6 +2,7 @@ defmodule GustWeb.SystemLive do
   use GustWeb, :live_view
 
   alias Gust.Run.Pruner
+  alias Gust.Run.Retention
 
   @environment Mix.env()
 

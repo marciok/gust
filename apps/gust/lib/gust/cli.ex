@@ -19,11 +19,16 @@ defmodule Gust.CLI do
   * `dag_definition <dag_name>`: returns the DAG definition payload as JSON,
     including the definition load status.
 
-  * `prune_runs <dag_name> --max-count <n> [--dry-run]`: deletes the DAG's
-    finished runs beyond the `n` most recent ones, now. `n` is chosen for this
-    call only: the DAG's `runs: [retention: ...]` and the `:run_pruner`
-    schedule don't apply. Unfinished runs are never deleted. `--dry-run` deletes
-    nothing and reports how many runs would be deleted, e.g.
+  * `prune_runs <dag_name> [--max-count <n>] [--max-age <duration>] [--status <status>] [--dry-run]`:
+    deletes the DAG's finished runs beyond the `n` most recent ones, or that
+    finished longer ago than `duration` (e.g. `20.days`; see
+    `Gust.Run.Retention`), now. At
+    least one of `--max-count` or `--max-age` is required. `--status`
+    (`succeeded` or `failed`, repeatable) limits the prune to those statuses;
+    it defaults to both. The rules are chosen for this call only: the DAG's
+    `runs: [retention: ...]` and the `:run_pruner` schedule don't apply.
+    Unfinished runs are never deleted. `--dry-run` deletes nothing and reports
+    how many runs would be deleted, e.g.
     `{"status":"ok","dag_name":"my_dag","max_count":100,"dry_run":true,"pruned":120}`.
 
   Example:
@@ -36,7 +41,18 @@ defmodule Gust.CLI do
   alias Gust.DAG.Run.Trigger
   alias Gust.Flows
   alias Gust.Run.Pruner
+  alias Gust.Run.Retention
   require Logger
+
+  @prune_switches [
+    max_count: :integer,
+    max_age: :string,
+    status: :keep,
+    dry_run: :boolean
+  ]
+  @prune_usage "usage: prune_runs <dag_name> [--max-count <n>] [--max-age <duration>] " <>
+                 "[--status succeeded|failed] [--dry-run]"
+  @cli_statuses Map.new(Retention.statuses(), &{Atom.to_string(&1), &1})
 
   @doc """
   Executes a supported CLI command.
@@ -75,20 +91,40 @@ defmodule Gust.CLI do
   def exec(["prune_runs" | args]) do
     load_app()
 
-    {opts, args} = OptionParser.parse!(args, strict: [max_count: :integer, dry_run: :boolean])
+    {opts, args} = OptionParser.parse!(args, strict: @prune_switches)
     dry_run = Keyword.get(opts, :dry_run, false)
+    retention = prune_retention(opts)
 
-    case {args, opts[:max_count]} do
-      {[dag_name], max_count} when is_integer(max_count) and max_count > 0 ->
+    case {args, Retention.validate(retention)} do
+      {[dag_name], :ok} ->
         dag = get_dag!(dag_name)
-        pruned = Pruner.prune(dag.id, max_count, dry_run: dry_run)
+        pruned = Pruner.prune(dag.id, Retention.new(retention), dry_run: dry_run)
 
-        %{status: :ok, dag_name: dag_name, max_count: max_count, dry_run: dry_run, pruned: pruned}
+        {statuses, limits} = Keyword.pop(retention, :status)
+
+        limits
+        |> Map.new()
+        |> Map.merge(%{status: :ok, dag_name: dag_name, dry_run: dry_run, pruned: pruned})
+        |> then(&if(statuses, do: Map.put(&1, :statuses, statuses), else: &1))
+
+      {[_dag_name], {:error, message}} ->
+        %{status: :error, error: "#{message}. #{@prune_usage}"}
 
       _invalid ->
-        %{status: :error, error: "usage: prune_runs <dag_name> --max-count <n> [--dry-run]"}
+        %{status: :error, error: @prune_usage}
     end
     |> Jason.encode!()
+  end
+
+  defp prune_retention(opts) do
+    statuses = for {:status, status} <- opts, do: Map.get(@cli_statuses, status, status)
+
+    [
+      max_count: opts[:max_count],
+      max_age: opts[:max_age],
+      status: if(statuses != [], do: statuses)
+    ]
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp get_dag_def(dag_id) do

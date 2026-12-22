@@ -143,4 +143,77 @@ defmodule GustWeb.DagRunComponentsTest do
                |> LazyHTML.to_tree()
     end
   end
+
+  describe "card_header/1" do
+    test "renders the icon, title and slot in a header bar" do
+      html =
+        render_component(&DagRunComponents.card_header/1,
+          id: "header",
+          icon: "hero-chart-bar",
+          title: "Graph",
+          class: "border-t",
+          inner_block: [%{inner_block: fn _, _ -> "extra" end}]
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               document
+               |> LazyHTML.query("#header.dag-card__header.border-t h3 .hero-chart-bar")
+               |> Enum.to_list()
+
+      assert document |> LazyHTML.query("#header h3") |> LazyHTML.text() =~ "Graph"
+
+      assert document |> LazyHTML.query("#header .dag-card__title-row") |> LazyHTML.text() =~
+               "extra"
+    end
+  end
+
+  describe "json_viewer/1" do
+    test "renders escaped JSON source with toolbar actions" do
+      html =
+        render_component(&DagRunComponents.json_viewer/1,
+          id: "viewer",
+          value: %{"html" => "<script>"}
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               LazyHTML.query(
+                 document,
+                 "#viewer[phx-hook='JsonViewer']"
+               )
+               |> Enum.to_list()
+
+      assert LazyHTML.query(document, "#viewer-code") |> LazyHTML.text() =~ ~S("html": "<script>")
+      assert [] = LazyHTML.query(document, "#viewer script") |> Enum.to_list()
+
+      assert [_] = LazyHTML.query(document, "#viewer-tree[phx-update='ignore']") |> Enum.to_list()
+
+      for action <- ~w(expand-all collapse-all copy) do
+        assert [_] =
+                 LazyHTML.query(document, "#viewer-#{action}[data-json-action='#{action}']")
+                 |> Enum.to_list()
+      end
+
+      assert [] = LazyHTML.query(document, "#viewer-open") |> Enum.to_list()
+      assert [] = LazyHTML.query(document, "#viewer-download") |> Enum.to_list()
+    end
+
+    test "renders an open action when open_href is given" do
+      html =
+        render_component(&DagRunComponents.json_viewer/1,
+          id: "viewer",
+          value: %{"a" => 1},
+          open_href: "/tasks/1/result"
+        )
+
+      document = LazyHTML.from_fragment(html)
+
+      assert [_] =
+               LazyHTML.query(document, "#viewer-open[href='/tasks/1/result'][target='_blank']")
+               |> Enum.to_list()
+    end
+  end
 end

@@ -80,10 +80,28 @@ without this override it continues to use the repo's connection settings.
 
 ## Run Retention
 
-DAGs that set `runs: [retention: [max_count: n]]` keep their last `n` finished
-runs. Older runs are deleted, with their tasks and logs, by a job on the
-leader's cron scheduler. The job is registered only when the app sets a
-schedule, as a crontab expression:
+DAGs that set a run retention keep only some of their finished runs:
+
+```elixir
+use Gust.DSL, runs: [retention: [max_count: 1_000, max_age: "20.days", status: :succeeded]]
+```
+
+- `max_count: n` keeps the `n` most recent runs.
+- `max_age` keeps runs that finished within a duration written
+  `<n>.<unit>`, with a unit of minute, hour, day or week (singular or plural):
+  `"30.minutes"`, `"12.hours"`, `"20.days"`, `"2.weeks"`. A run's age counts
+  from when it finished.
+- `status` is `:succeeded`, `:failed` or a list of them, and defaults to both.
+  Runs with other statuses are never deleted and don't count toward
+  `max_count`, so `status: :succeeded` keeps every failed run.
+
+Set `max_count`, `max_age` or both; with both, a run is deleted when it breaks
+either. Unfinished runs are never deleted. Python DAGs pass the same keys, with
+`status` as a string or a list of strings.
+
+Runs are deleted, with their tasks and logs, by a job on the leader's cron
+scheduler. The job is registered only when the app sets a schedule, as a
+crontab expression:
 
 ```elixir
 config :gust, :run_pruner, schedule: "@daily", deletion_batch_size: 200
@@ -103,17 +121,18 @@ Without a `schedule` nothing is deleted, even for DAGs that set a
 retention. Those DAGs get a parse warning, shown on the DAG page and in
 `mix gust.cli dag_definition`, so the setting doesn't silently do nothing.
 
-To prune a DAG once, keeping the number of runs you choose for that call, use
-the CLI. It ignores the DAG's retention and the pruner `schedule`, and still never
-deletes unfinished runs. `--dry-run` reports how many runs would be deleted:
+To prune a DAG once, with rules you choose for that call, use the CLI. It
+ignores the DAG's retention and the pruner `schedule`, and still never deletes
+unfinished runs. `--status` can be repeated, and `--dry-run` reports how many
+runs would be deleted:
 
 ```sh
-mix gust.cli prune_runs <dag_name> --max-count <n> [--dry-run]
+mix gust.cli prune_runs <dag_name> [--max-count <n>] [--max-age 20.days] [--status succeeded] [--dry-run]
 ```
 
 The **System** page (`/system`) has a "Run pruning" panel. It shows whether
 pruning is on, the configured `schedule` (or why it's invalid), the deletion
-batch size, and the DAGs that set a retention with their `max_count`.
+batch size, and the DAGs that set a retention with their rules.
 
 Deleting rows doesn't shrink tables on disk. Autovacuum makes the space
 reusable, so tables stop growing once retention is in place, but they don't

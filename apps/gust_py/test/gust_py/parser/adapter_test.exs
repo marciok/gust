@@ -132,6 +132,23 @@ defmodule GustPy.Parser.AdapterTest do
       assert dag_def.messages == []
     end
 
+    test "parses runs retention by age and status from executor output" do
+      Gust.ApplicationEnvHelpers.replace_env(:run_pruner, schedule: "@daily")
+
+      expect_options(%{
+        "runs" => %{"retention" => %{"max_age" => "20.days", "status" => "succeeded"}}
+      })
+
+      assert {:ok, %Definition{} = dag_def} = Adapter.parse_file(@file_path)
+
+      assert Enum.sort(dag_def.options[:runs][:retention]) == [
+               max_age: "20.days",
+               status: :succeeded
+             ]
+
+      assert dag_def.error == %{}
+    end
+
     test "parses runs concurrency from executor output" do
       expect_options(%{"runs" => %{"concurrency" => "sequential"}})
 

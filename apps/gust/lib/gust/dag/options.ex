@@ -8,8 +8,9 @@ defmodule Gust.DAG.Options do
     * `on_finished_callback` - the name of the function called when a run
       finishes.
     * `runs` - run-level settings:
-      * `retention: [max_count: n]` keeps the N most recent finished runs, and
-        `Gust.Run.Pruner` deletes older ones.
+      * `retention: [max_count: n, max_age: "20.days", status: :succeeded]`
+        limits how many finished runs are kept and for how long, and
+        `Gust.Run.Pruner` deletes the rest. See `Gust.Run.Retention`.
       * `concurrency: :parallel | :sequential` - `:parallel` (the default)
         lets runs of the DAG overlap. `:sequential` runs them one at a time,
         oldest first: `Gust.Run.Claim.Repo` only claims a run when the DAG has
@@ -30,10 +31,10 @@ defmodule Gust.DAG.Options do
   alias Crontab.CronExpression.Parser, as: CronParser
   alias Gust.DAG.Definition
   alias Gust.Run.Pruner
+  alias Gust.Run.Retention
 
   @keys [:schedule, :on_finished_callback, :runs]
   @runs_keys [:retention, :concurrency]
-  @retention_keys [:max_count]
   @concurrency_modes [:parallel, :sequential]
 
   @json_keys [
@@ -44,9 +45,12 @@ defmodule Gust.DAG.Options do
   @json_runs_keys %{
     "retention" => :retention,
     "max_count" => :max_count,
+    "max_age" => :max_age,
+    "status" => :status,
     "concurrency" => :concurrency
   }
   @json_concurrency_modes %{"parallel" => :parallel, "sequential" => :sequential}
+  @json_retention_statuses Map.new(Retention.statuses(), &{Atom.to_string(&1), &1})
 
   @pruning_off_warning "runs retention is set but pruning is off: " <>
                          "set config :gust, :run_pruner, schedule: \"...\""
@@ -98,7 +102,7 @@ defmodule Gust.DAG.Options do
   """
   @spec warnings(keyword(), String.t()) :: [map()]
   def warnings(options, file_path) do
-    if retention_max_count(options) != nil and not match?({:ok, _schedule}, Pruner.schedule()) do
+    if retention_options(options) != nil and not match?({:ok, _schedule}, Pruner.schedule()) do
       [diagnostic(file_path, @pruning_off_warning, :warning)]
     else
       []
@@ -106,10 +110,10 @@ defmodule Gust.DAG.Options do
   end
 
   @doc """
-  Returns the retention `max_count` of a DAG definition, or `nil` when unset.
+  Returns the run retention rules of a DAG definition, or `nil` when unset.
   """
-  @spec max_count(Definition.t()) :: pos_integer() | nil
-  def max_count(%Definition{options: options}), do: retention_max_count(options)
+  @spec retention(Definition.t()) :: Retention.t() | nil
+  def retention(%Definition{options: options}), do: build_retention(options)
 
   @doc """
   Returns the run concurrency of a DAG definition: `:parallel` unless the DAG
@@ -120,7 +124,31 @@ defmodule Gust.DAG.Options do
     get_in(options, [:runs, :concurrency]) || :parallel
   end
 
-  defp retention_max_count(options), do: get_in(options, [:runs, :retention, :max_count])
+  @doc """
+  Returns the options a DAG definition sets, in the order of the list above,
+  leaving out the ones it doesn't set.
+  """
+  @spec defined(Definition.t()) :: [
+          schedule: String.t(),
+          on_finished_callback: atom() | String.t(),
+          retention: Retention.t(),
+          concurrency: :parallel | :sequential
+        ]
+  def defined(%Definition{options: options}) do
+    [
+      schedule: options[:schedule],
+      on_finished_callback: options[:on_finished_callback],
+      retention: build_retention(options),
+      concurrency: get_in(options, [:runs, :concurrency])
+    ]
+    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp retention_options(options), do: get_in(options, [:runs, :retention])
+
+  defp build_retention(options) do
+    if retention = retention_options(options), do: Retention.new(retention)
+  end
 
   defp diagnostic(file_path, message, severity) do
     %{
@@ -141,7 +169,8 @@ defmodule Gust.DAG.Options do
 
       {:ok, runs} ->
         with {:ok, runs} <- nested_from_json(runs) do
-          {:ok, Keyword.replace!(options, :runs, concurrency_from_json(runs))}
+          runs = runs |> concurrency_from_json() |> retention_status_from_json()
+          {:ok, Keyword.replace!(options, :runs, runs)}
         end
 
       :error ->
@@ -160,6 +189,23 @@ defmodule Gust.DAG.Options do
   end
 
   defp concurrency_from_json(runs), do: runs
+
+  defp retention_status_from_json(runs) when is_list(runs) do
+    with {:ok, retention} when is_list(retention) <- Keyword.fetch(runs, :retention),
+         {:ok, status} <- Keyword.fetch(retention, :status) do
+      retention = Keyword.replace!(retention, :status, status_from_json(status))
+      Keyword.replace!(runs, :retention, retention)
+    else
+      _no_status -> runs
+    end
+  end
+
+  defp retention_status_from_json(runs), do: runs
+
+  defp status_from_json(statuses) when is_list(statuses),
+    do: Enum.map(statuses, &status_from_json/1)
+
+  defp status_from_json(status), do: Map.get(@json_retention_statuses, status, status)
 
   defp nested_from_json(value) when is_map(value) do
     Enum.reduce_while(value, {:ok, []}, fn {key, val}, {:ok, acc} ->
@@ -220,19 +266,10 @@ defmodule Gust.DAG.Options do
   defp validate_retention(nil), do: :ok
 
   defp validate_retention(retention) do
-    with :ok <- validate_keys(retention, @retention_keys, "runs retention") do
-      validate_max_count(Keyword.fetch(retention, :max_count))
+    with :ok <- validate_keys(retention, Retention.keys(), "runs retention") do
+      Retention.validate(retention)
     end
   end
-
-  defp validate_max_count({:ok, max_count}) when is_integer(max_count) and max_count > 0,
-    do: :ok
-
-  defp validate_max_count({:ok, max_count}) do
-    {:error, "runs retention max_count must be a positive integer, got: #{inspect(max_count)}"}
-  end
-
-  defp validate_max_count(:error), do: {:error, "runs retention requires max_count"}
 
   defp validate_keys(value, allowed, name) do
     if Keyword.keyword?(value) do

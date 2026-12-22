@@ -1,9 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectConnected, trackProblems, triggerRun } from "./helpers";
 
-/** Opens the health check modal from `trigger` and waits for its first report. */
-async function openHealthCheck(page: Page, trigger = page.locator("#health-check")) {
-  await trigger.click();
+/** Opens the health check modal via the actions modal and waits for its first report. */
+async function openHealthCheck(page: Page) {
+  await page.locator("#actions").click();
+  await expect(page.locator("#actions-modal")).toBeVisible();
+  await page.locator("#health-check").click();
+  await expect(page.locator("#actions-modal")).not.toBeVisible();
 
   const modal = page.locator("#health-modal");
   await expect(modal).toBeVisible();
