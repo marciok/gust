@@ -1,7 +1,7 @@
 defmodule GustWeb.MixProject do
   use Mix.Project
 
-  @version "0.1.43"
+  @version "0.1.44"
 
   def project do
     [
